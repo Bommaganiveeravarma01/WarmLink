@@ -81,3 +81,17 @@ export const scenarios = [
   ),
 ]
 scenarios[2].delay = 8
+
+// Keep a route attached to its synthetic shelter when another row is removed.
+// The editor gives each site an s0…s5 ID. Reserve those slots before mapping
+// older records that used custom IDs, so two sites never share one position.
+export function mapSlots(shelters: Scenario['shelters']) {
+  const slots = shelters.map((s) => (/^s[0-5]$/.test(s.id) ? Number(s.id.slice(1)) : -1))
+  const reserved = new Set(slots)
+  let next = 0
+  return slots.map((slot) => {
+    if (slot >= 0) return slot
+    while (reserved.has(next)) next++
+    return next++
+  })
+}

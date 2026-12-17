@@ -99,6 +99,7 @@ test('Delhi: critical before volume, then comparable coverage for the last two s
 test('one critical unit beats a full truck of standard demand under the stated policy', () => {
   const b = structuredClone(scenarios[1])
   b.drivers.pop()
+  b.shelters[0].priority = 'Standard'
   b.shelters[1].priority = 'Critical'
   b.shelters[1].need = 1
   assert.deepEqual(allocate(b).coverage, { s0: 0, s1: 1 })
@@ -196,4 +197,65 @@ test('upper size limit: 7 drivers, 6 sites, no time restrictions', () => {
     Object.values(p.coverage).sort((a, b) => a - b),
     [40, 40, 40, 40, 40, 80],
   )
+})
+
+test('all 58,320 two-driver grids with three ETA classes and every priority pair match exhaustive search', () => {
+  let checked = 0
+  for (const a of ['Critical', 'High', 'Standard'] as const)
+    for (const c of ['Critical', 'High', 'Standard'] as const)
+      for (let grid = 0; grid < 81; grid++)
+        for (let dims = 0; dims < 16; dims++) {
+          const time = (edge: number) => 1 + (Math.floor(grid / 3 ** edge) % 3)
+          const size = (index: number) => 1 + ((dims >> index) & 1)
+          const b: Batch = {
+            stock: 0,
+            delay: 0,
+            shelters: [
+              { id: 'a', name: 'East', priority: a, need: size(0), closes: 2 },
+              { id: 'b', name: 'West', priority: c, need: size(1), closes: 2 },
+            ],
+            drivers: [0, 1].map((i) => ({
+              id: 'd' + i,
+              name: 'Driver ' + i,
+              available: true,
+              capacity: size(2 + i),
+              minutes: { a: time(2 * i), b: time(2 * i + 1) },
+            })),
+          }
+          for (b.stock = 0; b.stock <= 4; b.stock++) {
+            const target = exhaustive(b)
+            const actual = audit(b, allocate(b))
+            if (actual.some((x, i) => x !== target[i]))
+              assert.fail(JSON.stringify({ b, actual, target }))
+            checked++
+          }
+        }
+  assert.equal(checked, 58320)
+})
+
+test('lower total driver minutes win at equal volume and fairness, then fewer trips break a time tie', () => {
+  const b = structuredClone(scenarios[1])
+  b.shelters = b.shelters.slice(0, 1)
+  b.drivers[0].capacity = 5
+  b.drivers[1].capacity = 5
+  b.drivers.push({ id: 'd2', name: 'Ravi', minutes: { s0: 20 }, available: true, capacity: 10 })
+  assert.deepEqual(
+    allocate(b).trips.map((t) => t.driver),
+    ['d2'],
+  )
+  b.drivers[0].minutes.s0 = 7
+  assert.deepEqual(
+    allocate(b).trips.map((t) => t.driver),
+    ['d0', 'd1'],
+  )
+})
+test('reordering the inputs leaves the full objective unchanged even for equal travel times', () => {
+  for (const input of scenarios) {
+    const b = structuredClone(input)
+    const before = audit(b, allocate(b))
+    b.shelters.reverse()
+    b.drivers.reverse()
+    const after = audit(b, allocate(b))
+    assert.ok(before.every((v, i) => Math.abs(after[i] - v) < 1e-9))
+  }
 })

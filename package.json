@@ -13,7 +13,10 @@
     "check": "npm test && npm run build && npm run smoke",
     "bundle": "esbuild src/handler.ts --bundle --format=esm --platform=node --target=node22 --outfile=build/lambda/index.mjs",
     "format": "prettier --write src tests scripts vite.config.ts",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "audit": "npm run check && node scripts/audit.mjs && node scripts/contract.mjs",
+    "audit:csv": "node scripts/csv-cases.mjs | python3 scripts/check_csv.py",
+    "audit:mutations": "python3 scripts/mutations.py"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",

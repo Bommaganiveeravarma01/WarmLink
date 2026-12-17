@@ -1,7 +1,7 @@
 import { useId, useRef, useState, memo } from 'react'
 import { Warehouse, Maximize2, Plus, Minus, LocateFixed, X } from 'lucide-react'
 import type { Plan } from './engine/model.ts'
-import type { Scenario } from './scenarios.ts'
+import { mapSlots, type Scenario } from './scenarios.ts'
 import { Dialog, priorities, tone } from './ui.tsx'
 
 // A fictional city schematic, drawn locally. Route shapes never enter the solver.
@@ -171,6 +171,7 @@ const City = memo(function City() {
 })
 type MapProps = { batch: Scenario; plan: Plan; onSelect: (j: number) => void }
 function View({ batch, plan, onSelect }: MapProps) {
+  const slots = mapSlots(batch.shelters)
   const [zoom, Z] = useState(1),
     [pos, P] = useState([0, 0])
   const drag = useRef<number[] | null>(null)
@@ -221,8 +222,8 @@ function View({ batch, plan, onSelect }: MapProps) {
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 >
-                  <path d={sites[j][2]} stroke="white" strokeWidth="8" />
-                  <path d={sites[j][2]} stroke="var(--hue)" strokeWidth="4.5" />
+                  <path d={sites[slots[j]][2]} stroke="white" strokeWidth="8" />
+                  <path d={sites[slots[j]][2]} stroke="var(--hue)" strokeWidth="4.5" />
                 </g>
               ),
           )}
@@ -233,7 +234,7 @@ function View({ batch, plan, onSelect }: MapProps) {
             onClick={() => onSelect(j)}
             aria-label={s.name + ', ' + plan.coverage[s.id] + ' of ' + s.need + ' blankets'}
             className={'pin ' + tone(s.priority) + (plan.coverage[s.id] ? '' : ' missed')}
-            style={point(sites[j][0], sites[j][1])}
+            style={point(sites[slots[j]][0], sites[slots[j]][1])}
           >
             <strong>{j + 1}</strong>
             <span>{s.name}</span>

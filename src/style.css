@@ -307,14 +307,14 @@ select:hover {
   background-color: #fbfcfd;
 }
 .btn.primary {
-  background: var(--orange);
+  background: var(--ember);
   color: white;
   border-color: #e25423;
   box-shadow: 0 1px 2px #99370d22;
 }
 .btn.primary:hover:not(:disabled) {
-  background: #d84a17;
-  border-color: #d84a17;
+  background: #b94317;
+  border-color: #b94317;
 }
 .card {
   border-radius: 16px;
@@ -400,7 +400,7 @@ select:hover {
 }
 .value span {
   font-size: 16px;
-  color: #7b8494;
+  color: #657185;
   font-weight: 500;
   letter-spacing: -0.45px;
   margin-left: 6px;
@@ -505,7 +505,7 @@ select:hover {
   z-index: 1;
 }
 .pin strong {
-  background: var(--hue);
+  background: var(--deep, var(--hue));
   color: white;
   border: 2.5px solid white;
   box-shadow: 0 2px 5px #21344145;
@@ -971,7 +971,10 @@ dialog::backdrop {
   padding: 9px 0 0;
 }
 .error {
-  margin-top: 12px;
+  padding: 9px 14px;
+  background: #fff2ed;
+  overflow-wrap: anywhere;
+  flex-shrink: 0;
   color: #b43119;
 }
 .comparison {

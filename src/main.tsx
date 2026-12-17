@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   TriangleAlert,
@@ -25,7 +25,7 @@ import { access } from './engine/access.ts'
 import { scenarios } from './scenarios.ts'
 import type { Scenario } from './scenarios.ts'
 import { allocate, nearestFirst } from './engine/allocate.ts'
-import { validate } from './engine/model.ts'
+import { historyKey, historyLimit, loadHistory, type Run } from './history.ts'
 import { Editor } from './Editor.tsx'
 import { Comparison, Guide, Why } from './Insights.tsx'
 import type { Result } from './Insights.tsx'
@@ -36,24 +36,6 @@ import './style.css'
 
 const tabs = ['Dispatch', 'Compare', 'History']
 const icons = [LayoutDashboard, ChartNoAxesCombined, History]
-const key = 'warmlink.v1'
-type Run = { batch: Scenario; at: number }
-function load(): Run[] {
-  try {
-    const entries: Run[] = JSON.parse(localStorage.getItem(key) || '[]')
-    return entries.slice(0, 12).filter((e) => {
-      validate(e.batch)
-      return (
-        e.batch.shelters.length &&
-        e.batch.drivers.length &&
-        Number.isFinite(e.at) &&
-        scenarios.some((s) => s.name === e.batch.name && s.hub === e.batch.hub)
-      )
-    })
-  } catch {
-    return []
-  }
-}
 function Header({ tab, set, help }: { tab: number; set: (n: number) => void; help: () => void }) {
   return (
     <header>
@@ -250,7 +232,11 @@ function Dispatch({
                         </span>
                       </td>
                       <td>
-                        <button className="why" onClick={() => select(j)}>
+                        <button
+                          className="why"
+                          aria-label={'Details for ' + d.name + ' to ' + s.name}
+                          onClick={() => select(j)}
+                        >
                           Details <ChevronRight />
                         </button>
                       </td>
@@ -274,7 +260,15 @@ function Dispatch({
   )
 }
 function App() {
-  const [history, H] = useState(load)
+  const [history, H] = useState(() => loadHistory())
+  const memoryOnly = useRef(false)
+  useEffect(() => {
+    function sync(event: StorageEvent) {
+      if (!memoryOnly.current && (event.key === historyKey || event.key === null)) H(loadHistory())
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [])
   const [batch, B] = useState<Scenario>(() => history[0]?.batch ?? scenarios[0])
   const [tab, T] = useState(0),
     [help, G] = useState(false),
@@ -296,9 +290,15 @@ function App() {
   function persist(items: Run[]) {
     H(items)
     try {
-      localStorage.setItem(key, JSON.stringify(items))
+      localStorage.setItem(historyKey, JSON.stringify(items))
+      memoryOnly.current = false
     } catch {
-      M('Storage unavailable. Runs will stay in memory for this session.')
+      memoryOnly.current = true
+      M(
+        items.length
+          ? 'Storage unavailable. Runs will stay in memory for this session.'
+          : 'History cleared in memory only. The browser could not update saved runs.',
+      )
     }
   }
   function run(b: Scenario) {
@@ -306,7 +306,8 @@ function App() {
     B(b)
     E(false)
     M('Plan updated · ' + b.stock + ' blankets in stock · ' + b.delay + ' min fog delay')
-    persist([{ batch: b, at: Date.now() }, ...history].slice(0, 12))
+    const previous = memoryOnly.current ? history : loadHistory(history)
+    persist([{ batch: b, at: Date.now() }, ...previous].slice(0, historyLimit))
   }
   const input = () => {
     D(-1)
@@ -382,7 +383,9 @@ function App() {
           <div className="card history">
             <div className="panelTop">
               <h2>Recent runs</h2>
-              <span className="count">{history.length} / 12</span>
+              <span className="count">
+                {history.length} / {historyLimit}
+              </span>
             </div>
             {!history.length && (
               <div className="empty">

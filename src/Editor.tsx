@@ -186,7 +186,7 @@ export function Editor({
                   const id = fresh(x.shelters, 's')
                   x.shelters.push({
                     id,
-                    name: 'New shelter ' + id.slice(1),
+                    name: 'New shelter ' + (Number(id.slice(1)) + 1),
                     need: 10,
                     closes: 30,
                     priority: 'Standard',
@@ -267,7 +267,7 @@ export function Editor({
                   const id = fresh(x.drivers, 'd')
                   x.drivers.push({
                     id,
-                    name: 'New volunteer ' + id.slice(1),
+                    name: 'New volunteer ' + (Number(id.slice(1)) + 1),
                     capacity: 10,
                     available: true,
                     minutes: Object.fromEntries(x.shelters.map((s) => [s.id, 20])),
@@ -323,12 +323,12 @@ export function Editor({
         <p className="hint">
           New trips default to 20 min. Review trip times before running a custom plan.
         </p>
-        {error && (
-          <div className="error" role="alert">
-            {error}
-          </div>
-        )}
       </div>
+      {error && (
+        <div className="error" role="alert">
+          {error}
+        </div>
+      )}
       <div className="dialogFoot">
         <button
           className="link"

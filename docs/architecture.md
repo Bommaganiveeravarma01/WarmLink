@@ -24,7 +24,7 @@ The editor works on a private draft. Running validates the draft, computes a pro
 
 Use an on-demand Lambda event handler for the proposed API Gateway trigger. A planning request is one bounded calculation with a JSON response. There is no persistent HTTP server to maintain. An HTTP API with JWT authorization fits the planned protected endpoint and avoids the cost of additional REST API features this prototype does not need. See [AWS HTTP API proxy events](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-lambda.html) and [API selection](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-vs-rest.html).
 
-The build places the handler at `build/lambda/index.mjs`, outside the static site. The handler identifier is `index.handler`. The local smoke test passes a simulated API Gateway payload format 2.0 event directly to the compiled function. The intended route is **POST /plan**.
+The build places the handler at `build/lambda/index.mjs`, outside the static site. The handler identifier is `index.handler`. The local smoke test passes a simulated API Gateway payload format 2.0 event directly to the compiled function. The intended route is **POST /plan**. API Gateway owns path routing. The handler checks the HTTP method and payload format. The optional encoding flag must be a boolean. If true, the body must be canonical Base64 containing valid UTF-8 JSON. The core accepts an empty driver or shelter list and returns no trips. The editor requires at least one of each and unique display names. The API distinguishes records by ID.
 
 Example request body for the two-driver puzzle
 
@@ -43,7 +43,7 @@ Example request body for the two-driver puzzle
 }
 ```
 
-The response body has `plan` and `baseline` objects. Each reports `trips`, `coverage`, `delivered`, `remaining`, `byPriority` in Critical, High, Standard order, total `minutes` and `examined` complete candidates. Here the proposed plan sends Asha to Lake and Kabir to North, both with ten. The baseline sends only Asha to North. Invalid input returns 400, a different HTTP method returns 405, and an encoded request body above 64 KiB returns 413. The handler makes no persistent changes.
+The response body has `plan` and `baseline` objects. Each reports `trips`, `coverage`, `delivered`, `remaining`, `byPriority` in Critical, High, Standard order, total `minutes` and `examined` complete candidates scored by the solver after pruning. The baseline does no search and reports zero. Here the proposed plan sends Asha to Lake and Kabir to North, both with ten. The baseline sends only Asha to North. Invalid input returns 400, a different HTTP method returns 405, and an encoded request body above 64 KiB returns 413. The handler makes no persistent changes.
 
 ## Planned AWS integration
 

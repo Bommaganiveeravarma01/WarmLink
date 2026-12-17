@@ -60,7 +60,7 @@ export function Why({
           <p className="note">
             <Lightbulb />
             {eligible[0].name} is the only available volunteer who can arrive on time. If they
-            cancel, this shelter loses its only feasible trip.
+            cancel, no other driver can meet this deadline.
           </p>
         )}
         <h4>Volunteer options</h4>
@@ -87,7 +87,7 @@ export function Why({
                       : eta > s.closes
                         ? 'Too late'
                         : t
-                          ? t.quantity + ' of ' + d.capacity + ' loaded'
+                          ? t.quantity + ' of ' + d.capacity + ' planned'
                           : other
                             ? 'To ' + b.shelters.find((x) => x.id === other.shelter)?.name
                             : 'Standby'}
@@ -113,7 +113,8 @@ export function Why({
 
 export function Comparison({ b, p, baseline: n, back }: Result & { back: () => void }) {
   const delta = p.delivered - n.delivered
-  const change = p.byPriority[0] - n.byPriority[0]
+  const tier = p.byPriority.findIndex((q, i) => q !== n.byPriority[i])
+  const change = tier === -1 ? 0 : p.byPriority[tier] - n.byPriority[tier]
   const rows = [
     ['Blankets allocated', n.delivered, p.delivered],
     ...priorities.map((a, i) => [a + ' blankets', n.byPriority[i], p.byPriority[i]]),
@@ -127,13 +128,17 @@ export function Comparison({ b, p, baseline: n, back }: Result & { back: () => v
   ]
   const fmt = (v: number) => (v > 0 ? '+' + v : String(v))
   const outcome = change
-    ? 'WarmLink assigns ' + change + ' more critical blanket' + (change === 1 ? '' : 's') + '.'
-    : delta
-      ? 'WarmLink assigns ' +
-        Math.abs(delta) +
-        (delta > 0 ? ' more' : ' fewer') +
-        ' blankets overall.'
-      : 'Both plans allocate the same total and critical quantities.'
+    ? 'WarmLink assigns ' +
+      change +
+      ' more blanket' +
+      (change === 1 ? '' : 's') +
+      ' to ' +
+      priorities[tier].toLowerCase() +
+      '-priority shelters' +
+      (delta < 0
+        ? ' but ' + -delta + ' fewer blanket' + (delta === -1 ? '' : 's') + ' overall.'
+        : '.')
+    : 'Both plans allocate the same quantities at each priority.'
   return (
     <div className="comparison">
       <div className="note">
@@ -242,9 +247,9 @@ export function Guide({ close }: { close: () => void }) {
         </p>
         <h4>Local demo · no live dispatch</h4>
         <p>
-          All sample names, paths, times and needs are fictional. Map positions are fixed by row.
-          Only the trip-time inputs affect travel calculations. Nothing is sent to drivers or to
-          AWS.
+          The sample routes, people and requests are fictional. Each shelter keeps its illustrative
+          map position when other sites are removed. Trip times include the fog delay. Nothing is
+          sent to drivers or to AWS.
         </p>
         <p>
           The last 12 runs are stored in this browser when storage is available. Clearing history

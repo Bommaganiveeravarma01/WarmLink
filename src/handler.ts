@@ -27,9 +27,15 @@ export async function handler(event: Event) {
   if (Buffer.byteLength(event.body) > 65536) return response(413, { error: 'Request too large.' })
   let batch: Batch
   try {
-    const text = event.isBase64Encoded
-      ? Buffer.from(event.body, 'base64').toString('utf8')
-      : event.body
+    if (event.isBase64Encoded !== undefined && typeof event.isBase64Encoded !== 'boolean')
+      return response(400, { error: 'Encoding flag must be a boolean.' })
+    let text = event.body
+    if (event.isBase64Encoded) {
+      const bytes = Buffer.from(text, 'base64')
+      // Buffer.from silently discards damaged characters and excess padding.
+      if (bytes.toString('base64') !== text) return response(400, { error: 'Invalid Base64 body.' })
+      text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    }
     batch = JSON.parse(text)
     validate(batch)
   } catch {

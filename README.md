@@ -46,6 +46,8 @@ See [Algorithm and decision record](docs/algorithm.md) and [Architecture](docs/a
 
 ## Verify the result
 
+Read the [Day 1 verification report](docs/verification.md) for test scope, corrections and limitations. Run `npm run audit` for the full optimizer and adapter checks. With Python 3 installed, `npm run audit:csv` verifies exported rows and `npm run audit:mutations` checks that the tests reject intentional defects in temporary copies.
+
 - `npm test` runs the deterministic tests including 1,000 small generated batches. The independent checker enumerates driver destinations **and** quantities and calculates the original objective directly.
 - `npm run build` typechecks the project and produces the static web build, a one-file demo and a separate Node.js Lambda bundle.
 - `npm run smoke` invokes the compiled handler with a local sample and checks the embedded assets.
