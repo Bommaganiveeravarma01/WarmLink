@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="345" viewBox="0 0 1120 345" role="img" aria-labelledby="title desc">
+  <title id="title">Why the shortest trip can leave a shelter without blankets</title>
+  <desc id="desc">Both shelters close in 20 minutes. Asha to North in 8 minutes leaves Kabir 30 minutes from Lake, so only 10 blankets arrive on time. Sending Kabir to North in 12 and Asha to Lake in 18 covers all 20.</desc>
+  <defs>
+    <g id="van" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M1 20V5h20v15H10M21 10h7l5 6v4h-3M21 20h2M1 20h2"/>
+      <circle cx="6.5" cy="20" r="3.5"/><circle cx="26.5" cy="20" r="3.5"/>
+    </g>
+    <g id="arrow" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none">
+      <path d="M0 0h178m-8-7 8 7-8 7"/>
+    </g>
+    <g id="home" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linejoin="round">
+      <path d="M1 13 15 1l14 12M5 10v16h20V10M12 26V15h6v11"/>
+    </g>
+  </defs>
+  <rect width="1120" height="345" rx="22" fill="#f2f4f7"/>
+  <g font-family="Inter, Arial, sans-serif" fill="#17202d">
+    <text x="32" y="47" font-size="27" font-weight="700">Two drivers. Two shelters. A 20-minute deadline.</text>
+    <text x="1086" y="46" font-size="19" text-anchor="end" fill="#465568">10 blankets per shelter</text>
+    <g transform="translate(20 72)">
+      <rect width="530" height="252" rx="16" fill="#fff"/>
+      <text x="26" y="46" font-size="25" font-weight="700">Nearest first</text>
+      <text x="502" y="46" font-size="23" text-anchor="end" font-weight="700" fill="#ac3a17">10 / 20 on time</text>
+      <path d="M26 67h478" stroke="#dce1e7"/>
+      <g color="#526177" font-size="22" font-weight="600">
+        <use href="#van" x="27" y="104"/><text x="76" y="125">Asha</text>
+        <use href="#arrow" x="173" y="117"/><use href="#home" x="384" y="102"/><text x="426" y="125">North</text>
+        <use href="#van" x="27" y="184"/><text x="76" y="205">Kabir</text>
+        <use href="#home" x="384" y="182" color="#b83c1a"/><text x="426" y="205">Lake</text>
+      </g>
+      <path d="M173 197h178" stroke="#bd461d" stroke-width="3" stroke-dasharray="6 7"/>
+      <g text-anchor="middle" font-size="19" font-weight="600">
+        <rect x="225" y="99" width="74" height="36" rx="10" fill="#fff"/>
+        <text x="262" y="124" fill="#465568">8 min</text>
+        <rect x="194" y="177" width="136" height="40" rx="10" fill="#fff0e9"/>
+        <text x="262" y="204" fill="#a73213">30 min · late</text>
+      </g>
+    </g>
+    <g transform="translate(570 72)" fill="#fff" color="#ff9d69">
+      <rect width="530" height="252" rx="16" fill="#172435"/>
+      <text x="26" y="46" font-size="25" font-weight="700">WarmLink</text>
+      <text x="502" y="46" font-size="23" text-anchor="end" font-weight="700" fill="#ffab7a">20 / 20 on time</text>
+      <path d="M26 67h478" stroke="#405165"/>
+      <g font-size="22" font-weight="600">
+        <use href="#van" x="27" y="104"/><text x="76" y="125">Kabir</text>
+        <use href="#arrow" x="173" y="117"/><use href="#home" x="384" y="102"/><text x="426" y="125">North</text>
+        <use href="#van" x="27" y="184"/><text x="76" y="205">Asha</text>
+        <use href="#arrow" x="173" y="197"/><use href="#home" x="384" y="182"/><text x="426" y="205">Lake</text>
+      </g>
+      <g text-anchor="middle" font-size="19" font-weight="600">
+        <rect x="221" y="99" width="82" height="36" rx="10" fill="#172435"/><text x="262" y="124">12 min</text>
+        <rect x="221" y="179" width="82" height="36" rx="10" fill="#172435"/><text x="262" y="204">18 min</text>
+      </g>
+    </g>
+  </g>
+</svg>

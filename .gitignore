@@ -6,3 +6,12 @@ dist/
 coverage/
 *.log
 build/
+.aws/
+.npmrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.bundle
+*.zip
+__pycache__/

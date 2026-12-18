@@ -495,3 +495,57 @@ test('disruption API validates all changes and replans only against its stored i
   )
   assert.equal(counts.writes, 3)
 })
+
+test('Delhi demo keeps all 40 reserved blankets when fog would make Asha late', async () => {
+  const { store, counts } = fixture()
+  await store.init(board, scenarios[0], 0)
+  const held = await store.claim(board, 1, 'd0', 'reserve-asha')
+  assert.deepEqual(held.claims, [
+    { driver: 'd0', shelter: 's0', quantity: 40, eta: 18, status: 'reserved' },
+  ])
+  assert.equal(remaining(held).stock, 80)
+  await assert.rejects(
+    store.disrupt(board, 2, { kind: 'delay', minutes: 8 }, 'unsafe-fog'),
+    error(409),
+  )
+  assert.deepEqual(await store.get(board), held)
+  assert.equal(counts.writes, 2)
+})
+
+test('Delhi cancellation lets two volunteers cover Karol Bagh and accounts for every blanket', async () => {
+  const { store } = fixture()
+  await store.init(board, scenarios[0], 0)
+  let state = await store.disrupt(board, 1, { kind: 'cancelDriver', driver: 'd1' }, 'kabir')
+  for (const driver of ['d3', 'd4', 'd0', 'd2', 'd5']) {
+    state = await store.claim(board, state.revision, driver, 'reserve-' + driver)
+  }
+  assert.deepEqual(
+    state.claims.map(({ driver, shelter, quantity }) => [driver, shelter, quantity]),
+    [
+      ['d3', 's2', 20],
+      ['d4', 's2', 10],
+      ['d0', 's0', 40],
+      ['d2', 's1', 35],
+      ['d5', 's3', 10],
+    ],
+  )
+  const free = remaining(state)
+  assert.equal(free.stock, 5)
+  assert.deepEqual(
+    free.shelters.map(({ name, need }) => [name, need]),
+    [
+      ['Daryaganj', 10],
+      ['Civil Lines', 15],
+    ],
+  )
+  for (const { driver } of state.claims) {
+    state = await store.deliver(board, state.revision, driver, 'deliver-' + driver)
+  }
+  assert.ok(state.claims.every((c) => c.status === 'delivered'))
+  assert.equal(
+    state.claims.reduce((sum, trip) => sum + trip.quantity, 0),
+    115,
+  )
+  assert.deepEqual(remaining(state), free)
+  assert.deepEqual(await store.get(board), state)
+})

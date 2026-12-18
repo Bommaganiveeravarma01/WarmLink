@@ -1,18 +1,38 @@
-# WarmLink
+# WarmLink · Winter blanket dispatch
 
-WarmLink helps winter relief coordinators decide who can deliver blankets before shelters close. The local planner compares assignments. The optional shared board lets teammates reserve a trip, release it or record a completed delivery.
+**[Try the four-step demo on AWS](https://pozztokyq4.execute-api.ap-southeast-2.amazonaws.com/#demo)** · [Project writeup](docs/submission.md) · [Architecture](docs/architecture.md) · [Verification](docs/audit.md)
 
-**Day 3 · Disruption planning and guided demo**
+Both shelters close in 20 minutes. Asha can reach either one, but Kabir can only reach North. If Asha takes the nearest trip, Lake gets nothing. WarmLink sends Kabir to North and saves Asha for Lake. Both shelters get their blankets.
 
-[Start the four-step demo on AWS](https://pozztokyq4.execute-api.ap-southeast-2.amazonaws.com/#demo) · [Demo script and rehearsal checklist](docs/demo.md) · [Days 1–3 audit](docs/audit.md)
+![The nearest-first plan covers 10 of 20 blankets. Sending Kabir to North in 12 minutes and Asha to Lake in 18 covers all 20.](docs/routes.svg)
 
-The public demo shows two decisions. A driver swap raises on-time coverage from 10 blankets to 20. In the Delhi sample, losing a volunteer cuts the remaining plan from 120 to 90. WarmLink recovers 25 through reassignment, with 115 blankets planned on time. These are computed sample outcomes.
+WarmLink helps a winter relief coordinator assign one hub’s blankets to shelters before they close. It shows which volunteers can arrive on time, how much they can carry and who would lose coverage if a plan changes. The public demo and planner work without an account. Only the shared inventory board needs sign-in.
 
-Use fictional names and requests. Travel times, map locations and sample data are simulated. WarmLink sends no messages to volunteers.
+## What happens when a driver cancels?
 
-## Start locally
+In the Delhi example, five shelters ask for 140 blankets. The hub has 120.
 
-Open the standalone **WarmLink.html** in a browser, or use Node.js 22.18+ and npm from the project folder.
+| Plan | Blankets scheduled on time | What changed |
+| --- | ---: | --- |
+| Original | 120 | Kabir takes 30 to Karol Bagh. |
+| Keep surviving trips | 90 | Kabir cancels and Karol Bagh loses its entire delivery. |
+| Replan | **115** | Arjun and Neha cover Karol Bagh. Dev takes Daryaganj. Civil Lines loses six blankets. |
+
+The new plan adds **25 blankets** over the surviving trips. It fills every Critical and High request. Five blankets remain at the hub because each driver can take only one trip. All locations, times and results are fictional. WarmLink sends no messages to volunteers.
+
+## Where AWS fits
+
+The [hosted app](https://pozztokyq4.execute-api.ap-southeast-2.amazonaws.com/) runs on AWS in Sydney. A coordinator can plan locally, then choose **Cloud** to share a copy with teammates.
+
+- **Amazon Cognito** signs coordinators in. **Amazon API Gateway** checks their access tokens.
+- **AWS Lambda** serves the web app and recomputes each reservation from current inventory. **Amazon DynamoDB** accepts a change only against the expected board revision. In a live two-user test, one request succeeded and the other received a conflict. Only one load was reserved.
+- **AWS CloudFormation** defines the stack. **Amazon S3** stores private deployment packages and **Amazon CloudWatch** holds application logs.
+
+[Read the AWS deployment guide](docs/deployment.md) or [follow the demo script](docs/demo.md).
+
+## Run locally
+
+Use Node.js 22.18 or later and npm. Run these commands from the repository root. No AWS credentials are needed.
 
 ```sh
 npm ci
@@ -20,9 +40,9 @@ npm run check
 npm run dev
 ```
 
-Open the loopback address printed by Vite. The build also produces `dist/WarmLink.html` with fonts, icons and styles included. Dispatch, Compare and History work without AWS credentials. Browser storage keeps the latest 12 runs when available. The standalone copy and development server leave cloud sharing off.
+Open the local address printed by Vite. For offline use, `npm run check` generates `dist/WarmLink.html` with fonts, icons and styles included. Open that file directly in a browser. Dispatch, Compare and History work without AWS credentials. Browser storage keeps the latest 12 runs when available. The standalone copy and development server leave cloud sharing off.
 
-## A 60-second walkthrough
+## Try the planner
 
 1. Choose **Last two deliveries**. Open **Compare**. Two drivers have ten blankets each. Nearest-first plans ten on time, WarmLink plans twenty.
 2. Return to **Dispatch** and click **Lake shelter**. Asha can get there in 18 minutes. Kabir would take 30. Only Asha can meet its 20-minute cutoff.
@@ -70,6 +90,8 @@ Read the [algorithm and decision record](docs/algorithm.md) and [architecture](d
 
 ## Verify the result
 
+The [GitHub Actions workflow](.github/workflows/checks.yml) runs local checks on pushes to main and pull requests. It has read-only repository permissions and does not deploy infrastructure. The complete local audit also needs Python 3, zip and unzip.
+
 - `npm test` includes 1,000 small generated batches checked against an independent exhaustive solver. [Cloud tests](tests/cloud.test.ts) simulate DynamoDB conditional writes and API Gateway claims, including concurrent reservations, retries, expiry and delivery.
 - `npm run check` runs tests, typechecks the project, builds the app and runs the local smoke check. No network is needed after installation.
 - `npm run cloud:build` also packages the cloud handler and web page into `build/cloud.zip`. This needs the `zip` command and leaves deployment as a separate step.
@@ -82,4 +104,4 @@ The [Day 1 verification report](docs/verification.md) records the original plann
 
 Each batch has one hub, up to seven volunteers and six shelters, and at most one trip per volunteer. The limits are 600 blankets in stock, 100 per driver and 100 per shelter. A single Critical blanket can outweigh many Standard ones. Review this priority rule with a coordinator before any operational use. Separate boards track independent copies of stock. Use one shared board per physical inventory.
 
-The [WeMakeDevs Winter Hacks **Blanket Run** prompt](https://www.wemakedevs.org/aws/winter#ideas) inspired WarmLink. OpenAI Codex assisted with design, implementation, documentation and testing. The app uses React, Lucide, Inter, Manrope and the AWS SDK for JavaScript. The repository includes [third-party notices for the browser build](THIRD_PARTY_NOTICES.txt).
+The [WeMakeDevs Winter Hacks **Blanket Run** prompt](https://www.wemakedevs.org/aws/winter#ideas) inspired WarmLink. OpenAI Codex assisted with design, implementation, documentation and testing. The interface uses React, Lucide, Inter and Manrope. The backend uses the Apache 2.0 licensed [AWS SDK for JavaScript v3](https://github.com/aws/aws-sdk-js-v3). TypeScript, Vite and esbuild provide the build tooling. The repository includes [third-party notices for the browser build](THIRD_PARTY_NOTICES.txt).

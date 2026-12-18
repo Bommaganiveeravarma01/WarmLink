@@ -1,6 +1,21 @@
-# WarmLink review of Days 1–3
+# WarmLink verification report
 
 **18 December 2026 · Sydney · [Open the guided demo](https://pozztokyq4.execute-api.ap-southeast-2.amazonaws.com/#demo)**
+
+## Final GitHub review
+
+The final suite contains **58 tests**. Two [Delhi board tests](../tests/cloud.test.ts) extend the earlier 56. They replay the shared inventory decisions in the [demo script](demo.md) using the real store with an in-memory DynamoDB client.
+
+| Scenario | Verified outcome |
+| --- | --- |
+| Asha holds 40 blankets. Fog adds eight minutes. | The update is rejected. The board still has 40 reserved, 80 available and no extra write. |
+| Kabir cancels before any reservation. | Arjun reserves 20 blankets and Neha reserves 10 for Karol Bagh. Recording all five revised trips as delivered accounts for 115 blankets, with five still at the hub. |
+
+The final AWS check used two temporary accounts and two fictional boards. A concurrent reservation returned one success and one conflict. Both accounts were deleted. The test also checked the saved delivery estimate after further fog. Both the browser and the Lambda handler use the same code as the deployed release.
+
+The [GitHub workflow](../.github/workflows/checks.yml) repeats the local tests, independent checks and build. Live verification is separate because it writes to AWS. See [deployment](deployment.md) for that procedure.
+
+## Earlier review of Days 1–3
 
 The original Day 3 archive passed its 52 tests. A second review found problems in how the app saved delivery estimates, handled stale boards and explained results. The corrected release passed all 56 tests, including four new [browser state tests](../tests/browser-state.test.ts). The allocation algorithm and its priority policy are unchanged.
 

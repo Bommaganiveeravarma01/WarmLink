@@ -1,6 +1,6 @@
 # WarmLink on AWS
 
-**Days 1–3 review · Sydney · ap-southeast-2**
+**AWS deployment · Sydney · ap-southeast-2**
 
 [Public guided demo](https://pozztokyq4.execute-api.ap-southeast-2.amazonaws.com/#demo) · [Rehearsal notes](demo.md) · [Audit results](audit.md)
 
@@ -30,7 +30,7 @@ aws cloudformation describe-stacks --stack-name "$WARMLINK_STACK" \
 
 ## Build and deploy from source
 
-Start in the project directory with Node.js 22.18 or later, npm, Bash, zip, shasum and a recent AWS CLI v2 with CloudFormation `describe-events`. Verify the selected account before provisioning. The template creates a Lambda execution role and uses `CAPABILITY_IAM`. Permissions are required to provision the services in [the template](../infra/warmlink.yaml). Store credentials outside this project.
+Start in the project directory with Node.js 22.18 or later, npm, Bash, zip, unzip, shasum, cfn-lint, CloudFormation Guard (cfn-guard) and a recent AWS CLI v2 with CloudFormation `describe-events`. Verify the selected account before provisioning. The template creates a Lambda execution role and uses `CAPABILITY_IAM`. Permissions are required to provision the services in [the template](../infra/warmlink.yaml). Store credentials outside this project.
 
 ```sh
 npm ci
@@ -73,7 +73,7 @@ This live test requires IAM access to describe the tagged stack and manage synth
 | Disruptions on AWS | Concurrent requests for the same fog increment produced one three-minute change. Reusing the ID with different inputs returned 409. A five-minute earlier closing admitted an arrival exactly at closing and rejected a further delay while held. Only after release could the volunteer be withdrawn. At revision 10, the delivered 10 remained recorded and 10 were available. |
 | Guided demo | The public desktop walkthrough displayed 10 → 20 on the two-driver puzzle and 90 → 115 after a cancellation in Delhi. Page width checks on the hosted Dispatch screen passed at 320, 375, 768, 900, 976 and 1,024 pixels. |
 | Day 3 browser checks | Tested the preview, all three event types, changed routes, map cycling, volunteer explanations and Undo. With a simulated account and in-memory board, a conflicting fog update was blocked. A separate cancellation preserved 40 held blankets after reload. |
-| Local checks | 56 tests passed, including 4 browser state tests, 15 cloud tests, 8 disruption tests and 6 explanation tests. A separate deadline calculation checked the surviving trips for 6,945 changes. All 10,003 independent solver comparisons and 164 handler checks passed. The CSV audit covered 253 cases. The mutation suite detected all nine planted defects. An additional 8,000 generated batches exercised 21,308 disruptions and 8,339 volunteer comparisons. |
+| Local checks | 58 tests passed, including 4 browser state tests, 17 cloud tests, 8 disruption tests and 6 explanation tests. A separate deadline calculation checked the surviving trips for 6,945 changes. All 10,003 independent solver comparisons and 164 handler checks passed. The CSV audit covered 253 cases. The mutation suite detected all nine planted defects. An additional 8,000 generated batches exercised 21,308 disruptions and 8,339 volunteer comparisons. |
 
 These checks cover the hackathon demo. They do not validate real-world driving times, sustained load, data recovery or production security. The project rules check selected configuration properties. The stack creates no dedicated CloudTrail trail.
 
