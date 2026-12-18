@@ -1,4 +1,7 @@
 import { useMemo, useState, useEffect, useRef } from 'react'
+import { CloudTab } from './Cloud.tsx'
+import { returning, returningBatch, cloudEnabled } from './cloud/client.ts'
+import { Cloud } from 'lucide-react'
 import { createRoot } from 'react-dom/client'
 import {
   TriangleAlert,
@@ -34,8 +37,8 @@ import { CityMap } from './CityMap.tsx'
 import { download } from './export.ts'
 import './style.css'
 
-const tabs = ['Dispatch', 'Compare', 'History']
-const icons = [LayoutDashboard, ChartNoAxesCombined, History]
+const tabs = ['Dispatch', 'Compare', 'History', 'Cloud']
+const icons = [LayoutDashboard, ChartNoAxesCombined, History, Cloud]
 function Header({ tab, set, help }: { tab: number; set: (n: number) => void; help: () => void }) {
   return (
     <header>
@@ -68,7 +71,7 @@ function Header({ tab, set, help }: { tab: number; set: (n: number) => void; hel
         <div className="tools">
           <span className="local">
             <i />
-            Local demo
+            {cloudEnabled ? 'AWS Sydney' : 'Local demo'}
           </span>
           <button onClick={help} aria-label="How it works">
             <CircleHelp />
@@ -269,8 +272,8 @@ function App() {
     window.addEventListener('storage', sync)
     return () => window.removeEventListener('storage', sync)
   }, [])
-  const [batch, B] = useState<Scenario>(() => history[0]?.batch ?? scenarios[0])
-  const [tab, T] = useState(0),
+  const [batch, B] = useState<Scenario>(() => returningBatch() ?? history[0]?.batch ?? scenarios[0])
+  const [tab, T] = useState(returning ? 3 : 0),
     [help, G] = useState(false),
     [edit, E] = useState(false),
     [detail, D] = useState(-1)
@@ -282,6 +285,7 @@ function App() {
   )
   const original = scenarios.find((s) => s.name === batch.name)!
   function navigate(t: number) {
+    if (cloudEnabled) window.history.replaceState(null, '', t === 3 ? '/#cloud' : '/')
     T(t)
     C(false)
     M('')
@@ -317,110 +321,117 @@ function App() {
     <>
       <Header tab={tab} set={navigate} help={() => G(true)} />
       <main className="wrap">
-        <div className="pageTop">
-          <div className="heading">
-            <h1>{['Dispatch planner', 'Compare plans', 'Run history'][tab]}</h1>
-            {!tab && (
-              <span className="status">
-                <CircleCheck />
-                Optimized
-              </span>
-            )}
-          </div>
-          {tab !== 2 ? (
-            <div className="actions">
-              <Choose
-                label="Sample scenario"
-                icon={<Layers />}
-                items={scenarios.map((x) => x.name)}
-                value={batch.name}
-                set={(name) => run(scenarios.find((s) => s.name === name)!)}
-              />
-              <button className="btn" aria-label="Export CSV" onClick={() => download(r)}>
-                <Download />
-                Export CSV
-              </button>
-              <button className="btn primary" onClick={input}>
-                <SlidersHorizontal /> Edit inputs
-              </button>
-            </div>
-          ) : (
-            !!history.length && (
-              <div className="actions">
-                {confirm ? (
-                  <>
-                    <button className="btn" onClick={() => C(false)}>
-                      Cancel
-                    </button>
-                    <button
-                      className="btn primary"
-                      onClick={() => {
-                        persist([])
-                        C(false)
-                      }}
-                    >
-                      Clear all saved runs
-                    </button>
-                  </>
-                ) : (
-                  <button className="btn" onClick={() => C(true)}>
-                    Clear history
-                  </button>
+        {tab === 3 ? (
+          <CloudTab batch={batch} />
+        ) : (
+          <>
+            <div className="pageTop">
+              <div className="heading">
+                <h1>{['Dispatch planner', 'Compare plans', 'Run history'][tab]}</h1>
+                {!tab && (
+                  <span className="status">
+                    <CircleCheck />
+                    Optimized
+                  </span>
                 )}
               </div>
-            )
-          )}
-        </div>
-        {message && (
-          <div className="notice" role="status">
-            {message}
-            <button onClick={() => M('')}>Dismiss</button>
-          </div>
-        )}
-        {tab === 0 && <Dispatch r={r} select={D} compare={() => navigate(1)} />}
-        {tab === 1 && <Comparison {...r} back={() => navigate(0)} />}
-        {tab === 2 && (
-          <div className="card history">
-            <div className="panelTop">
-              <h2>Recent runs</h2>
-              <span className="count">
-                {history.length} / {historyLimit}
-              </span>
+              {tab !== 2 ? (
+                <div className="actions">
+                  <Choose
+                    label="Sample scenario"
+                    icon={<Layers />}
+                    items={scenarios.map((x) => x.name)}
+                    value={batch.name}
+                    set={(name) => run(scenarios.find((s) => s.name === name)!)}
+                  />
+                  <button className="btn" aria-label="Export CSV" onClick={() => download(r)}>
+                    <Download />
+                    Export CSV
+                  </button>
+                  <button className="btn primary" onClick={input}>
+                    <SlidersHorizontal /> Edit inputs
+                  </button>
+                </div>
+              ) : (
+                !!history.length && (
+                  <div className="actions">
+                    {confirm ? (
+                      <>
+                        <button className="btn" onClick={() => C(false)}>
+                          Cancel
+                        </button>
+                        <button
+                          className="btn primary"
+                          onClick={() => {
+                            persist([])
+                            C(false)
+                          }}
+                        >
+                          Clear all saved runs
+                        </button>
+                      </>
+                    ) : (
+                      <button className="btn" onClick={() => C(true)}>
+                        Clear history
+                      </button>
+                    )}
+                  </div>
+                )
+              )}
             </div>
-            {!history.length && (
-              <div className="empty">
-                <History size={30} />
-                <h3>No runs saved yet</h3>
-                <p>
-                  Change a sample or run the optimizer in Edit inputs to save a plan on this device.
-                </p>
-                <button className="btn primary" onClick={input}>
-                  <Play /> Edit inputs
-                </button>
+            {message && (
+              <div className="notice" role="status">
+                {message}
+                <button onClick={() => M('')}>Dismiss</button>
               </div>
             )}
-            {history.map(({ batch: b, at }, i) => (
-              <button
-                className="historyRow"
-                key={i}
-                onClick={() => {
-                  B(b)
-                  navigate(0)
-                }}
-              >
-                <span>
-                  <strong>{b.name}</strong>
-                  <span>{new Date(at).toLocaleString('en-IN')}</span>
-                </span>
-                <span>
-                  {b.stock} blankets · {b.shelters.length} shelters · {b.delay} min delay
-                </span>
-                <span className="link">
-                  Open <ArrowRight />
-                </span>
-              </button>
-            ))}
-          </div>
+            {tab === 0 && <Dispatch r={r} select={D} compare={() => navigate(1)} />}
+            {tab === 1 && <Comparison {...r} back={() => navigate(0)} />}
+            {tab === 2 && (
+              <div className="card history">
+                <div className="panelTop">
+                  <h2>Recent runs</h2>
+                  <span className="count">
+                    {history.length} / {historyLimit}
+                  </span>
+                </div>
+                {!history.length && (
+                  <div className="empty">
+                    <History size={30} />
+                    <h3>No runs saved yet</h3>
+                    <p>
+                      Change a sample or run the optimizer in Edit inputs to save a plan on this
+                      device.
+                    </p>
+                    <button className="btn primary" onClick={input}>
+                      <Play /> Edit inputs
+                    </button>
+                  </div>
+                )}
+                {history.map(({ batch: b, at }, i) => (
+                  <button
+                    className="historyRow"
+                    key={i}
+                    onClick={() => {
+                      B(b)
+                      navigate(0)
+                    }}
+                  >
+                    <span>
+                      <strong>{b.name}</strong>
+                      <span>{new Date(at).toLocaleString('en-IN')}</span>
+                    </span>
+                    <span>
+                      {b.stock} blankets · {b.shelters.length} shelters · {b.delay} min delay
+                    </span>
+                    <span className="link">
+                      Open <ArrowRight />
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
         )}
       </main>
       {help && <Guide close={() => G(false)} />}

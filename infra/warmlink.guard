@@ -1,0 +1,28 @@
+rule protect_deployment_artifacts {
+  Resources.Releases.Properties {
+    PublicAccessBlockConfiguration.BlockPublicAcls == true
+    PublicAccessBlockConfiguration.BlockPublicPolicy == true
+    PublicAccessBlockConfiguration.IgnorePublicAcls == true
+    PublicAccessBlockConfiguration.RestrictPublicBuckets == true
+    VersioningConfiguration.Status == "Enabled"
+    BucketEncryption exists
+  }
+  Resources.SecureTransport.Properties.PolicyDocument.Statement[*].Effect == "Deny"
+}
+rule protect_inventory {
+  Resources.Boards {
+    DeletionPolicy == "Retain"
+    UpdateReplacePolicy == "Retain"
+    Properties.SSESpecification.SSEEnabled == true
+    Properties.TimeToLiveSpecification.Enabled == true
+  }
+}
+rule verify_writes {
+  Resources.BoardRoute.Properties.AuthorizationType == "JWT"
+  Resources.PlanRoute.Properties.AuthorizationType == "JWT"
+  Resources.BrowserClient.Properties.GenerateSecret == false
+  Resources.BrowserClient.Properties.AllowedOAuthFlows[*] == "code"
+  Resources.Invoke.Properties.SourceArn exists
+  Resources.RuntimeRole.Properties.Policies[*].PolicyDocument.Statement[*].Resource.'Fn::GetAtt' IN ["Boards.Arn", "Logs.Arn"]
+  Resources.RuntimeRole.Properties.Policies[*].PolicyDocument.Statement[*].Action[*] != "*"
+}

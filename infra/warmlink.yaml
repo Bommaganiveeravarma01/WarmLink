@@ -1,0 +1,244 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: WarmLink winter relief planner. Serves a public demo and authenticated, versioned reservation boards from one origin.
+Metadata:
+  AWSToolsMetrics: { AWSAgentToolkit: 'aws-cloudformation@3' }
+Parameters:
+  Release:
+    Type: String
+    AllowedPattern: '^$|^releases/[a-f0-9]{64}\.zip$'
+    Description: Private immutable artifact key. Empty only for initial provisioning.
+    Default: ''
+Conditions:
+  Ready: !Not [!Equals [!Ref Release, '']]
+Resources:
+  Releases:
+    Type: AWS::S3::Bucket
+    Metadata:
+      com.aws.cloudformation.Context: {why: 'Stores Lambda build artifacts only', must: ['Keep private, versioned and encrypted']}
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      VersioningConfiguration: { Status: Enabled }
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: TrimSupersededVersions
+            Status: Enabled
+            NoncurrentVersionExpiration: { NoncurrentDays: 14 }
+  SecureTransport:
+    Type: AWS::S3::BucketPolicy
+    Metadata:
+      com.aws.cloudformation.Context: {why: 'Reject unencrypted transport', must: ['No public read access']}
+    Properties:
+      Bucket: !Ref Releases
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource: [!GetAtt Releases.Arn, !Sub '${Releases.Arn}/*']
+            Condition:
+              Bool: { 'aws:SecureTransport': 'false' }
+  Boards:
+    Type: AWS::DynamoDB::Table
+    Metadata:
+      com.aws.cloudformation.Context: {why: 'Single conditional write per board revision', must: ['Never store raw board keys', 'Keep expiresAt in seconds']}
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      AttributeDefinitions: [{AttributeName: pk, AttributeType: S}]
+      KeySchema: [{AttributeName: pk, KeyType: HASH}]
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      TimeToLiveSpecification: { AttributeName: expiresAt, Enabled: true }
+  Gateway:
+    Type: AWS::ApiGatewayV2::Api
+    Metadata:
+      com.aws.cloudformation.Context: {why: 'One HTTPS origin for the app and API', must: ['Authenticate all POST routes']}
+    Properties:
+      Name: !Sub '${AWS::StackName}-http'
+      ProtocolType: HTTP
+  Stage:
+    Type: AWS::ApiGatewayV2::Stage
+    Metadata:
+      com.aws.cloudformation.Context: {why: 'Default stage with demo traffic limits', must: ['No request body or bearer logging']}
+    Properties:
+      StageName: '$default'
+      ApiId: !Ref Gateway
+      AutoDeploy: true
+      DefaultRouteSettings: { ThrottlingBurstLimit: 15, ThrottlingRateLimit: 5 }
+  Users:
+    Type: AWS::Cognito::UserPool
+    Metadata:
+      com.aws.cloudformation.Context: {why: 'Verified email sign-in for coordinators', must: ['No admin keys in client']}
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolTier: LITE
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      UsernameConfiguration: { CaseSensitive: false }
+      AccountRecoverySetting:
+        RecoveryMechanisms: [{ Name: verified_email, Priority: 1 }]
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+          RequireUppercase: true
+  SignIn:
+    Type: AWS::Cognito::UserPoolDomain
+    Metadata:
+      com.aws.cloudformation.Context: {why: 'Hosted sign-in on Cognito', must: ['Domain must match application configuration']}
+    Properties:
+      UserPoolId: !Ref Users
+      ManagedLoginVersion: 1
+      Domain: !Sub 'warmlink-${Gateway}'
+  BrowserClient:
+    Type: AWS::Cognito::UserPoolClient
+    Metadata:
+      com.aws.cloudformation.Context: {why: 'Browser authorization code flow with PKCE', must: ['No client secret', 'Exact origin callback only']}
+    Properties:
+      UserPoolId: !Ref Users
+      ClientName: !Sub '${AWS::StackName}-browser'
+      GenerateSecret: false
+      PreventUserExistenceErrors: ENABLED
+      ExplicitAuthFlows: [ALLOW_ADMIN_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      EnableTokenRevocation: true
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, email]
+      SupportedIdentityProviders: [COGNITO]
+      CallbackURLs: [!Sub '${Gateway.ApiEndpoint}/']
+      LogoutURLs: [!Sub '${Gateway.ApiEndpoint}/']
+      RefreshTokenValidity: 1
+      AccessTokenValidity: 1
+      IdTokenValidity: 1
+      TokenValidityUnits: {AccessToken: hours, IdToken: hours, RefreshToken: days}
+  Authorizer:
+    Type: AWS::ApiGatewayV2::Authorizer
+    Metadata:
+      com.aws.cloudformation.Context: {why: 'Verify user pool signatures before reaching Lambda', must: ['Constrain issuer and audience']}
+    Properties:
+      ApiId: !Ref Gateway
+      AuthorizerType: JWT
+      Name: !Sub '${AWS::StackName}-jwt'
+      IdentitySource: ['$request.header.Authorization']
+      JwtConfiguration:
+        Audience: [!Ref BrowserClient]
+        Issuer: !Sub 'https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${Users}'
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Metadata:
+      com.aws.cloudformation.Context: {why: 'Short-lived diagnostics', must: ['Exclude private keys and personal data']}
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-app'
+      RetentionInDays: 7
+  RuntimeRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context: {why: 'Separate execution role for the planner', must: ['Only board get and put plus diagnostics']}
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: BoardAndLogs
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem]
+                Resource: !GetAtt Boards.Arn
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt Logs.Arn
+  Function:
+    Condition: Ready
+    Type: AWS::Lambda::Function
+    Metadata:
+      com.aws.cloudformation.Context: {why: 'Serve the bundled demo and compute protected plans', must: ['Bounded stock model', 'Board revision check required on writes']}
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-app'
+      Runtime: nodejs22.x
+      Handler: app.handler
+      Role: !GetAtt RuntimeRole.Arn
+      MemorySize: 512
+      Timeout: 10
+      Code: { S3Bucket: !Ref Releases, S3Key: !Ref Release }
+      Environment:
+        Variables:
+          TABLE: !Ref Boards
+          CLIENT: !Ref BrowserClient
+          LOGIN: !Sub 'https://${SignIn}.auth.${AWS::Region}.amazoncognito.com'
+  Invoke:
+    Condition: Ready
+    Type: AWS::Lambda::Permission
+    Metadata:
+      com.aws.cloudformation.Context: {why: 'Gateway may invoke this release', must: ['Limit source to this API']}
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref Function
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Gateway}/*/*/*'
+  Proxy:
+    Condition: Ready
+    Type: AWS::ApiGatewayV2::Integration
+    Metadata:
+      com.aws.cloudformation.Context: {why: 'Forward gateway context to handler', must: ['Use v2 proxy events']}
+    Properties:
+      ApiId: !Ref Gateway
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt Function.Arn
+      PayloadFormatVersion: '2.0'
+  AppPage:
+    Condition: Ready
+    Type: AWS::ApiGatewayV2::Route
+    Metadata:
+      com.aws.cloudformation.Context: {why: 'Public planner shell for judges', must: ['Public page contains no inventory or credentials']}
+    Properties:
+      ApiId: !Ref Gateway
+      RouteKey: 'GET /'
+      Target: !Sub 'integrations/${Proxy}'
+  BoardRoute:
+    Condition: Ready
+    Type: AWS::ApiGatewayV2::Route
+    Metadata:
+      com.aws.cloudformation.Context: {why: 'Coordinate authenticated reservation requests', must: ['JWT and private board key both required']}
+    Properties:
+      ApiId: !Ref Gateway
+      RouteKey: 'POST /board'
+      AuthorizationType: JWT
+      AuthorizerId: !Ref Authorizer
+      Target: !Sub 'integrations/${Proxy}'
+  PlanRoute:
+    Condition: Ready
+    Type: AWS::ApiGatewayV2::Route
+    Metadata:
+      com.aws.cloudformation.Context: {why: 'Run the reference algorithm with a signed-in request', must: ['Require access token']}
+    Properties:
+      ApiId: !Ref Gateway
+      RouteKey: 'POST /plan'
+      AuthorizationType: JWT
+      AuthorizerId: !Ref Authorizer
+      Target: !Sub 'integrations/${Proxy}'
+Outputs:
+  Url: {Value: !GetAtt Gateway.ApiEndpoint}
+  Bucket: {Value: !Ref Releases}
+  PoolId: {Value: !Ref Users}
+  AppClient: {Value: !Ref BrowserClient}
+  Login: {Value: !Sub 'https://${SignIn}.auth.${AWS::Region}.amazoncognito.com'}

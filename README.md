@@ -1,13 +1,14 @@
 # WarmLink
 
-WarmLink helps a winter relief coordinator assign blankets before shelters close. Pick a sample, change the stock or trip times, then see who can reach each shelter and where supplies will run short.
+WarmLink helps winter relief coordinators decide who can deliver blankets before shelters close. The local planner compares assignments. The optional shared board lets teammates reserve a trip, release it or record a completed delivery.
 
-**Day 1 · Local prototype · December 17, 2026**
-This version computes proposed trips. All examples, travel times and map locations are illustrative. It sends no notifications, updates no inventory and requires no AWS credentials.
+**Day 2 · Shared inventory · December 18, 2026**
 
-## Start here
+Use fictional names and requests. Travel times, map locations and sample data are simulated. WarmLink sends no messages to volunteers.
 
-Open the standalone **WarmLink.html** in a browser, or run the source with Node.js 22.18+ and npm. The development server binds to loopback only.
+## Start locally
+
+Open the standalone **WarmLink.html** in a browser, or use Node.js 22.18+ and npm from the project folder.
 
 ```sh
 npm ci
@@ -15,7 +16,7 @@ npm run check
 npm run dev
 ```
 
-Use the local address printed by Vite. The offline file is regenerated at `dist/WarmLink.html` on each build. Fonts, icons and styles are bundled. The last 12 runs are stored locally when browser storage is available. Use fictional data, particularly on shared machines.
+Open the loopback address printed by Vite. The build also produces `dist/WarmLink.html` with fonts, icons and styles included. Dispatch, Compare and History work without AWS credentials. Browser storage keeps the latest 12 runs when available. The standalone copy and development server leave cloud sharing off.
 
 ## A 60-second walkthrough
 
@@ -27,36 +28,44 @@ Use the local address printed by Vite. The offline file is regenerated at `dist/
 
 **Export CSV** includes each shelter, including unserved ones. When several drivers serve one shelter, requested and allocated totals appear once. Sum the Load column for all trips. **History** reopens earlier inputs and computes a fresh plan using the current engine.
 
+## Try a shared board
+
+Use the hosted build for this walkthrough. See [Deployment and testing](docs/deployment.md) for setup and checks.
+
+1. Choose **Last two deliveries** in **Dispatch** and set the fog delay to zero.
+2. Open **Cloud → Sign in with Cognito**. Sign in or create a demo account. Choose **Create board** or **New board** and confirm. This uploads a copy of the current inputs, including names. Later planner edits stay local.
+3. In **Share**, copy the private key to a trusted teammate. They can sign in and choose **Join board** or **Boards** to enter it. Anyone signed in with the key can read the board and update any trip.
+4. **Reserve** Asha’s trip. Ten of the twenty blankets are now held. Use **Refresh** on the other device to check the change.
+5. **Release** the reservation to return the ten blankets and free Asha. Reserve again and choose **Mark delivered** to record a full delivery. This final action locks the trip. Ten blankets remain available.
+
+The board checks for changes every 15 seconds while visible and idle. A conflict refreshes the board for review. Boards expire after 14 days without a successful change. This browser remembers recent board keys even after sign-out. Use a private window on a shared device and keep keys out of screenshots.
+
 ## Read the code
 
 | File | Responsibility |
 | --- | --- |
-| [src/engine/model.ts](src/engine/model.ts) | Input contract, limits and runtime checks |
-| [src/engine/allocate.ts](src/engine/allocate.ts) | Exact solver and nearest-first baseline |
-| [src/engine/access.ts](src/engine/access.ts) | Feasibility and single-driver warnings |
-| [src/scenarios.ts](src/scenarios.ts) | Three synthetic dispatch batches |
-| [src/Editor.tsx](src/Editor.tsx) | Editable stock, delay, demand, priority, drivers and travel times |
-| [src/CityMap.tsx](src/CityMap.tsx) | Hand-drawn schematic with inspection, pan and zoom |
-| [src/Insights.tsx](src/Insights.tsx) | Eligibility, comparison and explanations |
-| [src/handler.ts](src/handler.ts) | Stateless API Gateway event adapter tested locally |
-| [tests/allocate.test.ts](tests/allocate.test.ts) | Independent exhaustive checker and fixed examples |
-| [tests/integration.test.ts](tests/integration.test.ts) | Handler, warning and CSV checks |
+| [Engine](src/engine/) | Input checks, exact solver, nearest-first baseline and warnings |
+| [Sample inputs](src/scenarios.ts) | Three fictional dispatch batches |
+| [Editor](src/Editor.tsx) and [map](src/CityMap.tsx) | Change inputs and inspect routes |
+| [Plan insights](src/Insights.tsx) | Compare plans and explain eligibility |
+| [Cloud panel](src/CloudPanel.tsx) and [client](src/cloud/client.ts) | Sign-in, board sharing and updates |
+| [Cloud handler](src/cloud/app.ts) and [plan handler](src/handler.ts) | Serve the app and process protected requests |
+| [Store](src/cloud/store.ts) and [remaining inventory](src/cloud/remaining.ts) | Commit a board revision and recalculate free stock |
+| [CloudFormation template](infra/warmlink.yaml) | Define the AWS resources |
 
-See [Algorithm and decision record](docs/algorithm.md) and [Architecture](docs/architecture.md).
+Read the [algorithm and decision record](docs/algorithm.md) and [architecture](docs/architecture.md).
 
 ## Verify the result
 
-Read the [Day 1 verification report](docs/verification.md) for test scope, corrections and limitations. Run `npm run audit` for the full optimizer and adapter checks. With Python 3 installed, `npm run audit:csv` verifies exported rows and `npm run audit:mutations` checks that the tests reject intentional defects in temporary copies.
+- `npm test` includes 1,000 small generated batches checked against an independent exhaustive solver. [Cloud tests](tests/cloud.test.ts) simulate DynamoDB conditional writes and API Gateway claims, including concurrent reservations, retries, expiry and delivery.
+- `npm run check` runs tests, typechecks the project, builds the app and runs the local smoke check. No network is needed after installation.
+- `npm run cloud:build` also packages the cloud handler and web page into `build/cloud.zip`. This needs the `zip` command and leaves deployment as a separate step.
+- `npm run audit` runs additional optimizer and adapter checks. With Python 3, `npm run audit:csv` verifies exported rows and `npm run audit:mutations` checks that tests reject intentional defects in temporary copies.
 
-- `npm test` runs the deterministic tests including 1,000 small generated batches. The independent checker enumerates driver destinations **and** quantities and calculates the original objective directly.
-- `npm run build` typechecks the project and produces the static web build, a one-file demo and a separate Node.js Lambda bundle.
-- `npm run smoke` invokes the compiled handler with a local sample and checks the embedded assets.
-- `npm run check` runs all three. No network is needed after installation.
-
-The samples are deliberately constructed to expose edge cases. Their results are demonstrations, not estimates of real-world improvements.
+The [Day 1 verification report](docs/verification.md) records the original planner checks. The local cloud tests use simulated events. For checks against a deployed stack, follow [Deployment and testing](docs/deployment.md).
 
 ## Scope and credits
 
-One hub, up to seven volunteers and six shelters, at most one trip per volunteer per batch. Stock is capped at 600 blankets and capacity and individual demand at 100 each. Larger datasets are rejected so an incomplete search can never be labelled optimal. Priority is a strict policy choice. A single Critical blanket can outweigh many Standard ones. Confirm that tradeoff with a coordinator before any real use.
+Each batch has one hub, up to seven volunteers and six shelters, and at most one trip per volunteer. The limits are 600 blankets in stock, 100 per driver and 100 per shelter. A single Critical blanket can outweigh many Standard ones. Review this priority rule with a coordinator before any operational use. Separate boards track independent copies of stock. Use one shared board per physical inventory.
 
-Inspired by the [Blanket Run prompt from WeMakeDevs Winter Hacks](https://www.wemakedevs.org/aws/winter#ideas). OpenAI Codex assisted with the design, implementation, documentation and testing. The app uses React, Lucide, Inter and Manrope. [Third-party licenses](THIRD_PARTY_NOTICES.txt) are included. Development tooling includes TypeScript, Vite, esbuild and Prettier.
+The [WeMakeDevs Winter Hacks **Blanket Run** prompt](https://www.wemakedevs.org/aws/winter#ideas) inspired WarmLink. OpenAI Codex assisted with design, implementation, documentation and testing. The app uses React, Lucide, Inter, Manrope and the AWS SDK for JavaScript. The repository includes [third-party notices for the browser build](THIRD_PARTY_NOTICES.txt).

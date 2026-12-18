@@ -245,11 +245,12 @@ export function Guide({ close }: { close: () => void }) {
           Select “Last two deliveries” and open Compare. Then add three minutes of fog. Can either
           volunteer still reach Lake in time?
         </p>
-        <h4>Local demo · no live dispatch</h4>
+        <h4>Planning and sharing</h4>
         <p>
           The sample routes, people and requests are fictional. Each shelter keeps its illustrative
-          map position when other sites are removed. Trip times include the fog delay. Nothing is
-          sent to drivers or to AWS.
+          map position when other sites are removed. Trip times include the fog delay. Dispatch
+          stays local. Only creating a cloud board sends the plan inputs to AWS. No messages go to
+          drivers.
         </p>
         <p>
           The last 12 runs are stored in this browser when storage is available. Clearing history
