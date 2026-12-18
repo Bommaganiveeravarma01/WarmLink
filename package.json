@@ -19,7 +19,8 @@
     "audit:mutations": "python3 scripts/mutations.py",
     "cloud:build": "npm run build && node scripts/cloud-build.mjs",
     "cloud:preview": "bash scripts/preview.sh",
-    "cloud:verify": "node scripts/verify-live.mjs"
+    "cloud:verify": "node scripts/verify-live.mjs",
+    "audit:disruptions": "node scripts/audit-disruptions.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.1192.0",

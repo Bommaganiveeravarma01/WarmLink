@@ -1,10 +1,10 @@
 # WarmLink on AWS
 
-**Day 3 · Sydney · ap-southeast-2**
+**Days 1–3 review · Sydney · ap-southeast-2**
 
-[Public guided demo](https://pozztokyq4.execute-api.ap-southeast-2.amazonaws.com/#demo) · [Rehearsal notes](demo.md)
+[Public guided demo](https://pozztokyq4.execute-api.ap-southeast-2.amazonaws.com/#demo) · [Rehearsal notes](demo.md) · [Audit results](audit.md)
 
-The Day 3 update modified the application function and its API integration in place. The existing table, pool, bucket and permissions stayed in place. The updated stack reached UPDATE_COMPLETE. The uploaded ZIP and Lambda code had the same SHA-256 digest.
+The audited release modified the application function and its API integration in place. The existing table, pool, bucket and permissions stayed in place. The updated stack reached UPDATE_COMPLETE. The uploaded ZIP and Lambda code had the same SHA-256 digest.
 
 The hackathon stack is `warmlink-winter`. The first deployment used Sydney because the account denied access to Mumbai. The public site serves a self-contained React planner. Only the Cloud tab needs an application account. Use fictional names and requests.
 
@@ -57,22 +57,23 @@ The preview uploads a release to S3 on updates. It leaves execution to the opera
 npm run cloud:verify
 ```
 
-This live test requires IAM access to describe the tagged stack and manage synthetic users in its Cognito pool. It creates two random accounts under example.invalid with email delivery suppressed, signs in through Cognito’s administrative authentication API and removes those accounts in a cleanup block. It leaves a synthetic board subject to normal expiry. It never needs your personal app password. If a run is interrupted, review the pool for leftover test accounts before repeating.
+This live test requires IAM access to describe the tagged stack and manage synthetic users in its Cognito pool. It creates two random accounts under example.invalid with email delivery suppressed, signs in through Cognito’s administrative authentication API and removes those accounts in a cleanup block. It leaves two synthetic boards subject to normal expiry. It never needs your personal app password. If a run is interrupted, review the pool for leftover test accounts before repeating.
 
 | Check | Observed on the Sydney deployment |
 | --- | --- |
-| Infrastructure | cfn-lint 1.64.0 passed. Guard 3.4.0 passed all three project rules. Neither change set returned any validation errors. |
-| Release | Stack UPDATE_COMPLETE. Lambda Active and Successful. The AWS code digest matched the uploaded ZIP. Two application log streams were present. |
+| Infrastructure | cfn-lint 1.64.0 passed. Guard 3.4.0 passed all three project rules. The audit change set returned no validation errors and no replacements. |
+| Release | Stack UPDATE_COMPLETE. Lambda Active and Successful. The AWS code digest matched the uploaded ZIP. |
 | Public access | Hosted planner loaded in a browser with 120 of 140 Delhi blankets allocated. The Cloud tab reached the Cognito sign-in and registration options. |
 | API access | Both anonymous POSTs returned 401. A Cognito ID token was rejected. Valid access tokens worked. |
 | Planner | Signed-in API returned 20 planned blankets against 10 with nearest-first for Last two deliveries. |
 | Shared state | Two distinct signed-in users raced for the same volunteer. One request returned 200 and one 409. A forged 600-blanket quantity was ignored. Retrying the winner retained one 10-blanket claim. A different board key returned no board. |
 | Inventory | Releasing restored all 20. A second reservation and delivery left 10 available and 10 delivered at revision 5. Cancelling the completed trip returned 409. Both test accounts were removed. |
-| Browser interaction | A separate local test with a simulated OAuth provider and in-memory store checked the return from sign-in, board creation, reload, release, rebooking, delivery and sign-out. Real email delivery and the hosted browser callback after password entry were outside this test. |
+| Estimated travel time | On a second board, a trip reserved at 18 minutes took a two-minute fog increase. The second coordinator marked it delivered at a planned 20 minutes. After another three minutes of fog, the saved estimate still read 20. |
+| Browser interaction | A separate local test with a simulated OAuth provider and in-memory store checked the return from sign-in, board creation, reload, release, rebooking, delivery and sign-out. A missing board lost its reservation controls and an HTTP 401 returned the coordinator to sign-in. Real email delivery and the hosted browser callback after password entry were outside this test. |
 | Disruptions on AWS | Concurrent requests for the same fog increment produced one three-minute change. Reusing the ID with different inputs returned 409. A five-minute earlier closing admitted an arrival exactly at closing and rejected a further delay while held. Only after release could the volunteer be withdrawn. At revision 10, the delivered 10 remained recorded and 10 were available. |
 | Guided demo | The public desktop walkthrough displayed 10 → 20 on the two-driver puzzle and 90 → 115 after a cancellation in Delhi. Page width checks on the hosted Dispatch screen passed at 320, 375, 768, 900, 976 and 1,024 pixels. |
 | Day 3 browser checks | Tested the preview, all three event types, changed routes, map cycling, volunteer explanations and Undo. With a simulated account and in-memory board, a conflicting fog update was blocked. A separate cancellation preserved 40 held blankets after reload. |
-| Local checks | 52 tests passed, including 15 cloud tests, 8 disruption tests and 6 explanation tests. A separate deadline calculation checked the surviving trips for 6,945 changes. All 10,003 independent solver comparisons and 164 handler checks passed. The CSV audit covered 253 cases. The mutation suite detected all nine planted defects. |
+| Local checks | 56 tests passed, including 4 browser state tests, 15 cloud tests, 8 disruption tests and 6 explanation tests. A separate deadline calculation checked the surviving trips for 6,945 changes. All 10,003 independent solver comparisons and 164 handler checks passed. The CSV audit covered 253 cases. The mutation suite detected all nine planted defects. An additional 8,000 generated batches exercised 21,308 disruptions and 8,339 volunteer comparisons. |
 
 These checks cover the hackathon demo. They do not validate real-world driving times, sustained load, data recovery or production security. The project rules check selected configuration properties. The stack creates no dedicated CloudTrail trail.
 

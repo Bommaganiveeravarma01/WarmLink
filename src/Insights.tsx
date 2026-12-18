@@ -35,8 +35,13 @@ function replacementSummary(moves: ReturnType<typeof withoutVolunteer>['moves'],
     .join(' ')
 }
 
-function AssignmentImpact({ b, p, trips }: Pick<Result, 'b' | 'p'> & { trips: Trip[] }) {
-  const [driverId, setDriver] = useState(trips[0].driver)
+function AssignmentImpact({
+  b,
+  p,
+  trips,
+  initialDriver,
+}: Pick<Result, 'b' | 'p'> & { trips: Trip[]; initialDriver?: string }) {
+  const [driverId, setDriver] = useState(initialDriver ?? trips[0].driver)
   const assigned = trips.map((t) => b.drivers.find((d) => d.id === t.driver)!)
   const driver = assigned.find((d) => d.id === driverId) ?? assigned[0]
   const { next, changes, moves, reason } = useMemo(
@@ -102,9 +107,10 @@ export function Why({
   p,
   baseline,
   index: j,
+  initialDriver,
   close,
   edit,
-}: Result & { index: number; close: () => void; edit: () => void }) {
+}: Result & { index: number; initialDriver?: string; close: () => void; edit: () => void }) {
   const s = b.shelters[j]
   const trips = p.trips.filter((t) => t.shelter === s.id)
   const { eligible, capacity, earliest } = access(b, s)
@@ -159,7 +165,9 @@ export function Why({
             cancel, no other driver can meet this deadline.
           </p>
         )}
-        {!!trips.length && <AssignmentImpact b={b} p={p} trips={trips} />}
+        {!!trips.length && (
+          <AssignmentImpact b={b} p={p} trips={trips} initialDriver={initialDriver} />
+        )}
         <h4>Volunteer options</h4>
         <table className="options">
           <thead>

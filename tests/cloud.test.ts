@@ -424,6 +424,8 @@ test('changes respect the latest arrival, preserve the booked ETA and keep deliv
   assert.deepEqual(await store.get(board), atClosing)
   assert.equal(counts.writes, 4)
   const done = await store.deliver(board, 4, 'd0', 'done')
+  assert.equal(held.claims[0].eta, 18)
+  assert.equal(done.claims[0].eta, 19)
   const later = await store.disrupt(board, 5, fog, 'later')
   assert.equal(later.batch.delay, 2)
   assert.deepEqual(later.claims, done.claims)

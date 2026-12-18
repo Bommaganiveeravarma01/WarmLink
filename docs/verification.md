@@ -2,6 +2,8 @@
 
 **17 December 2026 · Local prototype**
 
+See the [Days 1–3 audit](audit.md) for the current planner, shared inventory and AWS results.
+
 The solver matched the tested optimization policy in every checked case. The review identified defects in presentation, history and request handling. The production optimization algorithm and the priority policy were unchanged.
 
 ## Results
@@ -35,7 +37,7 @@ In the independent set, the optimizer scheduled more blankets than nearest-first
 - A shelter keeps its map location when an earlier shelter is removed. The route and marker share the same stable position.
 - Invalid entries now show a visible alert outside the scrolling editor. Tested at 360 × 700 with negative stock. Primary controls, pins and metric text have stronger contrast.
 - Shelter details distinguish proposed loads from completed loading. With zero stock, on-time availability no longer implies a feasible delivery.
-- Each saved record is validated separately. Other tabs receive updated history and new runs use the latest stored list. Simultaneous browser writes are still best-effort. There is no shared reservation service.
+- Each saved record is validated separately. Other tabs receive updated history and new runs use the latest stored list. Simultaneous browser writes are still best-effort. At this stage, only the local planner existed.
 - The adapter rejects damaged Base64, invalid UTF-8 inside Base64 and nonboolean encoding flags. It accepts an encoded body of exactly 65,536 bytes and rejects one byte more.
 - A test labelled Standard actually used High. The fixture now explicitly checks the intended Critical versus Standard choice.
 - In the browser, adding two minutes of fog to Last two deliveries kept all 20 on time. Three minutes reduced the plan to 10. Heavy fog allocated 45 of 100. A custom six-site, seven-driver plan assigned 150 of 150. The CSV download event, help, map zoom, recenter, expanded map, stock edits, cancellation, history reload and cross-tab updates were exercised.

@@ -95,6 +95,18 @@ export function completeSignIn() {
     )
   })())
 }
+export const sessionEnded = 'warmlink-session-ended'
+function expireSession(access?: string) {
+  // Ignore a delayed 401 from a previous session if the user has signed back in.
+  const current = identity()
+  if (current && current.access !== access) return
+  try {
+    sessionStorage.removeItem(key + 'session')
+  } catch {
+    /* storage unavailable */
+  }
+  window.dispatchEvent(new Event(sessionEnded))
+}
 export class CloudError extends Error {
   statusCode: number
   constructor(status: number) {
@@ -114,13 +126,18 @@ export async function request(
   },
 ): Promise<State | null> {
   const s = identity()
-  if (!cloudEnabled || !s) throw new CloudError(401)
+  if (!cloudEnabled) throw new CloudError(401)
+  if (!s) {
+    expireSession()
+    throw new CloudError(401)
+  }
   const r = await fetch('/board', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + s.access },
     body: JSON.stringify({ token, action, ...options }),
     signal: AbortSignal.timeout(12000),
   })
+  if (r.status === 401) expireSession(s.access)
   if (!r.ok) throw new CloudError(r.status)
   return r.json()
 }

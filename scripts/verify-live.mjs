@@ -1,4 +1,4 @@
-// Live integration check. Creates two temporary identities and a synthetic, expiring board.
+// Live integration check. Creates two temporary identities and two synthetic, expiring boards.
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -108,7 +108,7 @@ async function run() {
   console.log(
     'Two distinct Cognito sign-ins passed. ID token rejected. Signed-in plan scored 20 vs 10.',
   )
-  const token = randomBytes(32).toString('hex')
+  let token = randomBytes(32).toString('hex')
   const board = (action, params = {}, status = 200, who = a) =>
     post('/board', { token, action, ...params }, who.AccessToken, status)
   const init = { batch, revision: 0 }
@@ -181,6 +181,22 @@ async function run() {
   assert.equal(remaining(updated).stock, 10)
   console.log(
     'Disruption retries, stale revisions, updated arrival times, reservation protection and volunteer withdrawal passed.',
+  )
+  // Independent board to verify the estimate confirmed at delivery survives later weather.
+  await wait(2500)
+  token = randomBytes(32).toString('hex')
+  await board('init', init, 201)
+  const booked = (await change('claim', 1, a)).data
+  assert.equal(booked.claims[0].eta, 18)
+  await disrupt(2, { kind: 'delay', minutes: 2 })
+  const completed = (await change('deliver', 3, b)).data
+  assert.equal(completed.claims[0].eta, 20)
+  await disrupt(4, { kind: 'delay', minutes: 3 })
+  const later = (await board('get')).data
+  assert.deepEqual(later.claims, completed.claims)
+  assert.equal(remaining(later).stock, 10)
+  console.log(
+    'Travel estimate held at 20 minutes after delivery, even after a further fog increase.',
   )
 }
 try {

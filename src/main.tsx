@@ -135,7 +135,7 @@ function Dispatch({
   previous,
 }: {
   r: Result
-  select: (i: number) => void
+  select: (index: number, initialDriver?: string) => void
   compare: () => void
   previous?: Result['p']
 }) {
@@ -247,7 +247,7 @@ function Dispatch({
                         <button
                           className="why"
                           aria-label={'Details for ' + d.name + ' to ' + s.name}
-                          onClick={() => select(j)}
+                          onClick={() => select(j, d.id)}
                         >
                           Details <ChevronRight />
                         </button>
@@ -287,7 +287,7 @@ function App() {
   const [tab, T] = useState(returning ? 3 : location.hash === '#demo' ? 4 : 0),
     [help, G] = useState(false),
     [edit, E] = useState(false),
-    [detail, D] = useState(-1)
+    [detail, setDetail] = useState<{ index: number; initialDriver?: string } | null>(null)
   const [message, M] = useState(''),
     [confirm, C] = useState(false)
   const r = useMemo(
@@ -295,6 +295,12 @@ function App() {
     [batch],
   )
   const original = scenarios.find((s) => s.name === batch.name)!
+  // Saved runs are copies. Compare the actual inputs so a reloaded preset
+  // stays recognizable and its edited version can be reset in one selection.
+  const edited = JSON.stringify(batch) !== JSON.stringify(original)
+  const sampleLabel = edited ? batch.name + ' · edited' : batch.name
+  const sampleOptions = scenarios.map((s) => s.name)
+  if (edited) sampleOptions.unshift(sampleLabel)
   function navigate(t: number) {
     try {
       window.history.replaceState(
@@ -312,7 +318,7 @@ function App() {
   }
   useEffect(() => {
     const syncRoute = () => {
-      D(-1)
+      setDetail(null)
       E(false)
       G(false)
       showReplan(false)
@@ -346,7 +352,7 @@ function App() {
     persist([{ batch: b, at: Date.now() }, ...previous].slice(0, historyLimit))
   }
   const input = () => {
-    D(-1)
+    setDetail(null)
     E(true)
   }
   return (
@@ -382,9 +388,12 @@ function App() {
                   <Choose
                     label="Sample scenario"
                     icon={<Layers />}
-                    items={scenarios.map((x) => x.name)}
-                    value={batch.name}
-                    set={(name) => run(scenarios.find((s) => s.name === name)!)}
+                    items={sampleOptions}
+                    value={sampleLabel}
+                    set={(name) => {
+                      const sample = scenarios.find((s) => s.name === name)
+                      if (sample) run(sample)
+                    }}
                   />
                   <button className="btn" aria-label="Export CSV" onClick={() => download(r)}>
                     <Download />
@@ -449,7 +458,7 @@ function App() {
             {tab === 0 && (
               <Dispatch
                 r={r}
-                select={D}
+                select={(index, initialDriver) => setDetail({ index, initialDriver })}
                 previous={last?.result.before}
                 compare={() => navigate(1)}
               />
@@ -515,7 +524,7 @@ function App() {
         />
       )}
       {help && <Guide close={() => G(false)} />}
-      {detail >= 0 && <Why {...r} index={detail} close={() => D(-1)} edit={input} />}
+      {detail && <Why {...r} {...detail} close={() => setDetail(null)} edit={input} />}
       {edit && <Editor data={batch} original={original} close={() => E(false)} save={run} />}
     </>
   )

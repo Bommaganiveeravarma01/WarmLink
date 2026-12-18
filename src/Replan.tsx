@@ -251,9 +251,10 @@ export function Replan({ batch, state, busy = false, error, close, confirm }: Pr
                       })
                       .join(' ')}{' '}
               {result.delta > 0
-                ? 'Replanning recovers ' +
+                ? 'Replanning adds ' +
                   result.delta +
-                  (result.delta === 1 ? ' blanket.' : ' blankets.')
+                  (result.delta === 1 ? ' blanket' : ' blankets') +
+                  ' compared with the surviving trips.'
                 : result.delta < 0
                   ? 'Higher priority requests take precedence even if fewer blankets fit.'
                   : 'Replanning keeps the same total as the surviving trips.'}

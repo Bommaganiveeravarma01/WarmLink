@@ -24,7 +24,7 @@ The same incident validation runs in the browser and the Lambda function. A loca
 2. **Without replanning** keeps the original destinations and loads. It removes any trip whose driver is now unavailable or whose new arrival exceeds the revised deadline. Arrival at closing counts.
 3. **Replanned** runs the exact solver on the changed inputs. The displayed gain is the third quantity minus the second. The solver still protects higher priorities first. An overall gain is never assumed.
 
-Opening a shelter shows its assignment, alternatives and the result of removing one assigned volunteer and solving again. The explanation compares priority totals, the exact imbalance penalty, driver minutes and trip count in that order. An exact tie is labelled as such. Explanations use calculations from the same planner. There is no model-generated justification.
+In Dispatch, a shelter shows its assignment, alternatives and the result of removing one assigned volunteer and solving again. Opening a volunteer’s details selects that person first. The guided demo shows a snapshot of its current step. The explanation compares priority totals, the exact imbalance penalty, driver minutes and trip count in that order. An exact tie is labelled as such. Explanations use calculations from the same planner. There is no model-generated justification.
 
 ## Hosted access
 
@@ -38,7 +38,7 @@ The [CloudFormation template](../infra/warmlink.yaml) defines one API Gateway HT
 
 Cognito uses the authorization code flow with PKCE. The browser checks the returned state and holds the access token in session storage. API Gateway validates the JWT for the configured issuer and audience. Lambda also checks the subject, token type and client ID. The Cloud tab calls `/board`. Ordinary Dispatch runs stay in the browser.
 
-The browser generates a random 32-byte key for each new board and sends its 64 lowercase hexadecimal characters in the request body. DynamoDB uses a SHA-256 digest of the key as the partition key. The browser saves recent keys in local storage under the signed-in account. Signing out ends the session and leaves those keys on the device. Every signed-in key holder can change every trip. There are no per-volunteer permissions. Use fictional data and share keys only with trusted teammates.
+The browser generates a random 32-byte key for each new board and sends its 64 lowercase hexadecimal characters in the request body. DynamoDB uses a SHA-256 digest of the key as the partition key. The browser saves recent keys in local storage under the signed-in account. Session storage keeps the active selection for each tab. The eight-character board label comes from a separate hash of a fixed prefix and the key. It helps distinguish similar boards and grants no access. Signing out ends the session and leaves those keys on the device. Every signed-in key holder can change every trip. There are no per-volunteer permissions. Use fictional data and share keys only with trusted teammates.
 
 ## Board updates
 
@@ -55,13 +55,13 @@ One DynamoDB item holds the validated batch, current claims, revision, recent re
 
 Every disruption includes a private board key, revision, request ID and one incident. The three incident shapes are `{kind: "cancelDriver", driver: "d1"}`, `{kind: "delay", minutes: 8}` and `{kind: "closeEarly", shelter: "s0", minutes: 5}`. Minute changes are positive integer increments. The server rejects unexpected incident fields, invalid references and changes outside input bounds. Extra fog applies to every trip. An earlier closing affects a single shelter.
 
-The board preview uses outstanding demand and only free volunteers. The server checks the full updated batch against all claims. A cancellation affecting a committed driver or a change that would make a reservation late returns 409. A held trip retains its booking record while the screen shows the current travel estimate. A delivery stays complete even when later conditions would make that route impossible. The revised inputs and request receipt share one conditional write. The browser recalculates suggestions, and the server independently recomputes each new claim.
+The board preview uses outstanding demand and only free volunteers. The server checks the full updated batch against all claims. A cancellation affecting a committed driver or a change that would make a reservation late returns 409. A held trip retains its booking record while the screen shows the current travel estimate. Marking a trip delivered saves the current planned travel time, including any fog added since booking. It records an estimate. WarmLink does not measure elapsed travel. Later changes leave completed trips untouched. The revised inputs and request receipt share one conditional write. The browser recalculates suggestions, and the server independently recomputes each new claim.
 
 For trip changes the client supplies a driver ID, expected revision and request ID. The server writes the new claims and receipt together only when the stored revision matches and the board is still active. When two different changes race, one can commit. The other receives HTTP 409 and the browser fetches the latest state for review.
 
 The last 64 successful trip or disruption changes have receipts. Repeating the same request returns the current state without another debit. Reusing a retained request ID for a different change returns 409. An older retry with a stale revision also fails. A successful write renews the 14-day lifetime. Reads leave it unchanged. The store hides expired records while DynamoDB removes them asynchronously.
 
-The browser derives available stock by subtracting reserved and delivered loads from starting stock. It removes their drivers from consideration and recomputes suggestions against residual demand. Suggestions hold no stock. The open board polls every 15 seconds while visible and idle, and offers manual refresh. Reservations have no individual timeout. Delivery is final and covers an entire load.
+The browser derives available stock by subtracting reserved and delivered loads from starting stock. It removes their drivers from consideration and recomputes suggestions against residual demand. Suggestions hold no stock. The open board polls every 15 seconds while visible and idle, and offers manual refresh. Reservations have no individual timeout. Delivery is final and covers an entire load. A missing board is removed from recent boards. A rejected access token returns the current session to sign-in. A late rejection from an older session leaves a new sign-in intact.
 
 ## Planning contract
 

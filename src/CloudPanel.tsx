@@ -28,7 +28,29 @@ import './cloud-panel.css'
 import { Replan } from './Replan.tsx'
 import { describeIncident, type Incident } from './engine/incident.ts'
 
-type SavedBoard = { token: string; title: string; opened: number }
+import {
+  activeBoard,
+  boardLabel,
+  savedBoards,
+  saveSelection,
+  updateMessage,
+  validKey,
+} from './cloud/boards.ts'
+function BoardName({ token }: { token: string }) {
+  const [label, setLabel] = useState('')
+  useEffect(() => {
+    let active = true
+    boardLabel(token)
+      .then((value) => {
+        if (active) setLabel(value)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [token])
+  return label ? <span>Board {label}</span> : null
+}
 type Board = { token: string; state: State }
 type Change = 'claim' | 'cancel' | 'deliver'
 type Command =
@@ -42,29 +64,12 @@ type Disruption = {
   incident: Incident
 }
 type Panel = 'boards' | 'share' | 'replan' | Command | null
-const validKey = /^[a-f0-9]{64}$/
 const changeLabels = { claim: 'Reserve', cancel: 'Release', deliver: 'Mark delivered' }
 
 function createKey() {
   return Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
     b.toString(16).padStart(2, '0'),
   ).join('')
-}
-
-function savedBoards(storageKey: string): SavedBoard[] {
-  try {
-    const list: unknown = JSON.parse(localStorage.getItem(storageKey) || '[]')
-    if (!Array.isArray(list)) return []
-    return list.filter(
-      (entry) =>
-        typeof entry?.token === 'string' &&
-        validKey.test(entry.token) &&
-        typeof entry.title === 'string' &&
-        Number.isFinite(entry.opened),
-    )
-  } catch {
-    return []
-  }
 }
 
 function errorMessage(error: unknown) {
@@ -147,23 +152,35 @@ function Workspace({ batch, storageKey }: { batch: Scenario; storageKey: string 
   function accept(token: string, next: State, remember = false) {
     if (remember) {
       const entry = { token, title: next.batch.name, opened: Date.now() }
-      const all = [entry, ...recent, ...savedBoards(storageKey)]
-      const unique = Array.from(new Set(all.map((x) => x.token))).map(
-        (k) => all.find((x) => x.token === k)!,
-      )
-      setRecent(unique)
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(unique))
-        setTransient(false)
-      } catch {
-        setTransient(true)
-      }
+      const { list, persisted } = saveSelection(storageKey, entry, token, recent)
+      setRecent(list)
+      setTransient(!persisted)
     }
     setBoard({ token, state: next })
     setLastSync(
       new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
     )
     setError('')
+  }
+
+  function missing(token: string) {
+    const current = board?.token === token
+    if (current || recent.some((r) => r.token === token)) {
+      const { list } = saveSelection(storageKey, undefined, token, recent)
+      setRecent(list)
+    }
+    if (current) {
+      setBoard(null)
+      setPanel(null)
+      setMessage('')
+      setTransient(false)
+      setLastSync('')
+    }
+    setError(
+      current
+        ? 'This board expired or is unavailable. Choose another board or start a new one.'
+        : 'No board found with this key. Check the key or choose another board.',
+    )
   }
 
   async function load(token: string, mode: 'switch' | 'refresh' | 'poll') {
@@ -178,7 +195,7 @@ function Workspace({ batch, storageKey }: { batch: Scenario; storageKey: string 
       const next = await request(token, 'get')
       if (generation.current !== id) return
       if (!next) {
-        setError('No board found with this key. Check the key or create a new board.')
+        missing(token)
         return
       }
       accept(token, next, mode === 'switch')
@@ -196,7 +213,8 @@ function Workspace({ batch, storageKey }: { batch: Scenario; storageKey: string 
   }
 
   useEffect(() => {
-    if (recent.length) void load(recent[0].token, 'switch')
+    const token = activeBoard(storageKey, recent)
+    if (token) void load(token, 'switch')
     return () => {
       generation.current++
     }
@@ -242,27 +260,35 @@ function Workspace({ batch, storageKey }: { batch: Scenario; storageKey: string 
       if (!next) throw Error('Missing board')
       accept(cmd.token, next, cmd.action === 'init')
       setPanel(null)
+      const description = {
+        disrupt:
+          cmd.action === 'disrupt'
+            ? describeIncident(next.batch, cmd.incident) + '. The board has been replanned.'
+            : '',
+        init: 'Board created. Stock is available for reservations.',
+        claim: 'Trip reserved. The assigned blankets are held for this volunteer.',
+        cancel: 'Reservation released. The available trips have been recalculated.',
+        deliver: 'Delivery recorded. The completed trip is locked.',
+      }[cmd.action]
       setMessage(
-        {
-          disrupt:
-            cmd.action === 'disrupt'
-              ? describeIncident(next.batch, cmd.incident) + '. The board has been replanned.'
-              : '',
-          init: 'Board created. Stock is available for reservations.',
-          claim: 'Trip reserved. The assigned blankets are held for this volunteer.',
-          cancel: 'Reservation released. The available trips have been recalculated.',
-          deliver: 'Delivery recorded. The completed trip is locked.',
-        }[cmd.action],
+        cmd.action === 'init'
+          ? description
+          : updateMessage(cmd.revision, next.revision, description),
       )
     } catch (err) {
       if (id !== generation.current) return
-      if (err instanceof CloudError && err.statusCode === 409) {
+      if (err instanceof CloudError && err.statusCode === 404 && cmd.action !== 'init') {
+        missing(cmd.token)
+      } else if (err instanceof CloudError && err.statusCode === 409) {
         setPanel(null)
         // Never silently replay a different trip after another coordinator wins a race.
         try {
           const latest = await request(cmd.token, 'get')
           if (generation.current !== id) return
-          if (!latest) throw Error('Missing board')
+          if (!latest) {
+            missing(cmd.token)
+            return
+          }
           accept(cmd.token, latest, cmd.action === 'init')
           setMessage(
             'The board changed before this update finished. Review the refreshed trips before continuing.',
@@ -375,6 +401,7 @@ function Workspace({ batch, storageKey }: { batch: Scenario; storageKey: string 
       {board ? (
         <BoardView
           state={board.state}
+          token={board.token}
           busy={busy}
           lastSync={lastSync}
           change={change}
@@ -485,7 +512,7 @@ function Workspace({ batch, storageKey }: { batch: Scenario; storageKey: string 
                             onClick={() => void load(r.token, 'switch')}
                           >
                             <span>
-                              {r.title}
+                              {r.title} · <BoardName token={r.token} />
                               <small>Opened {new Date(r.opened).toLocaleString()}</small>
                             </span>
                             {board?.token === r.token ? 'Current' : <ArrowRight />}
@@ -598,6 +625,7 @@ function Decision({ state, action, trip }: { state: State; action: Change; trip:
 }
 
 function BoardView({
+  token,
   state,
   busy,
   lastSync,
@@ -605,6 +633,7 @@ function BoardView({
   start,
   replan,
 }: {
+  token: string
   state: State
   busy: boolean
   lastSync: string
@@ -662,7 +691,8 @@ function BoardView({
           <div className="cl-meta">
             <span>
               <Warehouse />
-              {batch.name} · {batch.hub} · {batch.delay} min fog
+              <BoardName key={token} token={token} /> · {batch.name} · {batch.hub} · {batch.delay}{' '}
+              min fog
             </span>
             <small>{busy ? 'Syncing…' : 'Checked ' + lastSync}</small>
           </div>
@@ -727,8 +757,8 @@ function BoardView({
           })}
           {!trips.length && (
             <p className="empty">
-              No feasible trips for this plan. Check the stock, driver availability and deadlines in
-              Dispatch.
+              No feasible trips for these inputs. Edit the plan in Dispatch and create a new board
+              to use the revised inputs. Existing boards keep their own stock.
             </p>
           )}
           <p className="cl-help">

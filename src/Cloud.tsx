@@ -9,6 +9,7 @@ import {
   signOut,
   completeSignIn,
   returning,
+  sessionEnded,
 } from './cloud/client.ts'
 
 export function CloudTab({ batch }: { batch: Scenario }) {
@@ -24,14 +25,16 @@ export function CloudTab({ batch }: { batch: Scenario }) {
   }, [])
   useEffect(() => {
     if (!session) return
-    const timer = setTimeout(
-      () => {
-        setSession(undefined)
-        setError('Your session expired. Sign in again to resume.')
-      },
-      Math.max(0, session.expires - Date.now()),
-    )
-    return () => clearTimeout(timer)
+    const expired = () => {
+      setSession(undefined)
+      setError('Your session expired. Sign in again to resume.')
+    }
+    const timer = setTimeout(expired, Math.max(0, session.expires - Date.now()))
+    window.addEventListener(sessionEnded, expired)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener(sessionEnded, expired)
+    }
   }, [session])
   if (!cloudEnabled) return <CloudPanel batch={batch} />
   if (!session)

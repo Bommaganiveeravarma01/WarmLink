@@ -120,7 +120,17 @@ function transition({ batch, claims, revision }: State, request: Receipt): State
     if (i === -1 || claims[i].status !== 'reserved')
       throw new StoreError(409, 'Only a reserved trip can be cancelled or delivered.')
     if (action === 'cancel') next.claims.splice(i, 1)
-    else next.claims[i] = { ...claims[i], status: 'delivered' }
+    else {
+      // Freeze the estimate the coordinator confirmed, including any fog
+      // added since reservation. Later weather must not change this record.
+      const held = claims[i]
+      const volunteer = batch.drivers.find((d) => d.id === driver)!
+      next.claims[i] = {
+        ...held,
+        eta: volunteer.minutes[held.shelter] + batch.delay,
+        status: 'delivered',
+      }
+    }
   }
   return next
 }

@@ -4,7 +4,7 @@ WarmLink helps winter relief coordinators decide who can deliver blankets before
 
 **Day 3 · Disruption planning and guided demo**
 
-[Start the four-step demo on AWS](https://pozztokyq4.execute-api.ap-southeast-2.amazonaws.com/#demo) · [Demo script and rehearsal checklist](docs/demo.md)
+[Start the four-step demo on AWS](https://pozztokyq4.execute-api.ap-southeast-2.amazonaws.com/#demo) · [Demo script and rehearsal checklist](docs/demo.md) · [Days 1–3 audit](docs/audit.md)
 
 The public demo shows two decisions. A driver swap raises on-time coverage from 10 blankets to 20. In the Delhi sample, losing a volunteer cuts the remaining plan from 120 to 90. WarmLink recovers 25 through reassignment, with 115 blankets planned on time. These are computed sample outcomes.
 
@@ -30,7 +30,7 @@ Open the loopback address printed by Vite. The build also produces `dist/WarmLin
 4. Choose **Delhi winter drive**. Compare the two plans. Both start with the same 120 blankets and 140 requested. The optimizer serves Kashmere Gate first, then balances the shortfall between the two Standard sites.
 5. In **Edit inputs → Volunteers**, make Asha unavailable. Re-run and open Kashmere Gate. Every other available driver misses the deadline. **Reset sample** in the editor restores the original values before you run again.
 
-**Export CSV** includes each shelter, including unserved ones. When several drivers serve one shelter, requested and allocated totals appear once. Sum the Load column for all trips. **History** reopens earlier inputs and computes a fresh plan using the current engine.
+**Export CSV** includes each shelter, including unserved ones. When several drivers serve one shelter, requested and allocated totals appear once. Sum the Load column for all trips. **History** shows starting stock for each run. Opening one recomputes the plan from its saved inputs. An edited sample has **· edited** beside its name. Pick the plain sample again to restore its original inputs.
 
 ## Respond to a disruption
 
@@ -49,7 +49,7 @@ Use the hosted build for this walkthrough. See [Deployment and testing](docs/dep
 4. **Reserve** Asha’s trip. Ten of the twenty blankets are now held. Use **Refresh** on the other device to check the change.
 5. **Release** the reservation to return the ten blankets and free Asha. Reserve again and choose **Mark delivered** to record a full delivery. This final action locks the trip. Ten blankets remain available.
 
-The board checks for changes every 15 seconds while visible and idle. A conflict refreshes the board for review. Boards expire after 14 days without a successful change. This browser remembers recent board keys even after sign-out. Use a private window on a shared device and keep keys out of screenshots.
+Check the eight-character board label when switching between boards with the same name. Only the full private key in **Share** can be used to join. The board checks for changes every 15 seconds while visible and idle. A conflict refreshes the board for review. Boards expire after 14 days without a successful change. This browser remembers recent board keys even after sign-out. Use a private window on a shared device and keep keys out of screenshots.
 
 ## Read the code
 
@@ -73,6 +73,7 @@ Read the [algorithm and decision record](docs/algorithm.md) and [architecture](d
 - `npm test` includes 1,000 small generated batches checked against an independent exhaustive solver. [Cloud tests](tests/cloud.test.ts) simulate DynamoDB conditional writes and API Gateway claims, including concurrent reservations, retries, expiry and delivery.
 - `npm run check` runs tests, typechecks the project, builds the app and runs the local smoke check. No network is needed after installation.
 - `npm run cloud:build` also packages the cloud handler and web page into `build/cloud.zip`. This needs the `zip` command and leaves deployment as a separate step.
+- `npm run audit:disruptions` independently verifies changed assignments, surviving trips, comparisons with and without each assigned driver, and the deciding factor in each explanation.
 - `npm run audit` runs additional optimizer and adapter checks. With Python 3, `npm run audit:csv` verifies exported rows and `npm run audit:mutations` checks that tests reject intentional defects in temporary copies.
 
 The [Day 1 verification report](docs/verification.md) records the original planner checks. The local cloud tests use simulated events. For checks against a deployed stack, follow [Deployment and testing](docs/deployment.md).
