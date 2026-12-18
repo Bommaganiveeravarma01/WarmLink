@@ -16,6 +16,16 @@ The editor keeps changes in a draft until the coordinator runs the optimizer. Wa
 
 Travel times come from the input matrix plus the fog delay. The six map slots illustrate destinations. Review trip times when changing a site. Deadlines are minutes from a simulated start and stay fixed as time passes. The [algorithm guide](algorithm.md) explains the objective and its limits.
 
+## Day 3 replanning
+
+The same incident validation runs in the browser and the Lambda function. A local preview compares three quantities under the original and revised inputs.
+
+1. **Before** is the current optimized plan.
+2. **Without replanning** keeps the original destinations and loads. It removes any trip whose driver is now unavailable or whose new arrival exceeds the revised deadline. Arrival at closing counts.
+3. **Replanned** runs the exact solver on the changed inputs. The displayed gain is the third quantity minus the second. The solver still protects higher priorities first. An overall gain is never assumed.
+
+Opening a shelter shows its assignment, alternatives and the result of removing one assigned volunteer and solving again. The explanation compares priority totals, the exact imbalance penalty, driver minutes and trip count in that order. An exact tie is labelled as such. Explanations use calculations from the same planner. There is no model-generated justification.
+
 ## Hosted access
 
 The [CloudFormation template](../infra/warmlink.yaml) defines one API Gateway HTTP API and a Node.js Lambda function. A private S3 bucket stores release archives. Lambda serves the web page and handles both API routes. The runtime role permits item reads and writes on the board table and logging to the application log group.
@@ -41,10 +51,15 @@ One DynamoDB item holds the validated batch, current claims, revision, recent re
 | `claim` | Recompute the remaining plan on the server and reserve the suggested trip for the requested driver. The server determines the quantity and shelter. |
 | `cancel` | Release a reserved trip, restoring the volunteer, stock and outstanding demand. |
 | `deliver` | Mark a reserved load delivered. Keep the volunteer committed and deduct the stock just once. |
+| `disrupt` | Apply a single validated cancellation, extra fog delay or earlier closing to board inputs. Preserve committed loads and recompute suggestions for remaining inventory. |
+
+Every disruption includes a private board key, revision, request ID and one incident. The three incident shapes are `{kind: "cancelDriver", driver: "d1"}`, `{kind: "delay", minutes: 8}` and `{kind: "closeEarly", shelter: "s0", minutes: 5}`. Minute changes are positive integer increments. The server rejects unexpected incident fields, invalid references and changes outside input bounds. Extra fog applies to every trip. An earlier closing affects a single shelter.
+
+The board preview uses outstanding demand and only free volunteers. The server checks the full updated batch against all claims. A cancellation affecting a committed driver or a change that would make a reservation late returns 409. A held trip retains its booking record while the screen shows the current travel estimate. A delivery stays complete even when later conditions would make that route impossible. The revised inputs and request receipt share one conditional write. The browser recalculates suggestions, and the server independently recomputes each new claim.
 
 For trip changes the client supplies a driver ID, expected revision and request ID. The server writes the new claims and receipt together only when the stored revision matches and the board is still active. When two different changes race, one can commit. The other receives HTTP 409 and the browser fetches the latest state for review.
 
-The last 64 successful trip changes have receipts. Repeating the same request returns the current state without another debit. Reusing a retained request ID for a different change returns 409. An older retry with a stale revision also fails. A successful write renews the 14-day lifetime. Reads leave it unchanged. The store hides expired records while DynamoDB removes them asynchronously.
+The last 64 successful trip or disruption changes have receipts. Repeating the same request returns the current state without another debit. Reusing a retained request ID for a different change returns 409. An older retry with a stale revision also fails. A successful write renews the 14-day lifetime. Reads leave it unchanged. The store hides expired records while DynamoDB removes them asynchronously.
 
 The browser derives available stock by subtracting reserved and delivered loads from starting stock. It removes their drivers from consideration and recomputes suggestions against residual demand. Suggestions hold no stock. The open board polls every 15 seconds while visible and idle, and offers manual refresh. Reservations have no individual timeout. Delivery is final and covers an entire load.
 

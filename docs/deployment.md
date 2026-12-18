@@ -1,6 +1,10 @@
 # WarmLink on AWS
 
-**Day 2 · 18 December 2026 · Sydney · ap-southeast-2**
+**Day 3 · Sydney · ap-southeast-2**
+
+[Public guided demo](https://pozztokyq4.execute-api.ap-southeast-2.amazonaws.com/#demo) · [Rehearsal notes](demo.md)
+
+The Day 3 update modified the application function and its API integration in place. The existing table, pool, bucket and permissions stayed in place. The updated stack reached UPDATE_COMPLETE. The uploaded ZIP and Lambda code had the same SHA-256 digest.
 
 The hackathon stack is `warmlink-winter`. The first deployment used Sydney because the account denied access to Mumbai. The public site serves a self-contained React planner. Only the Cloud tab needs an application account. Use fictional names and requests.
 
@@ -65,7 +69,10 @@ This live test requires IAM access to describe the tagged stack and manage synth
 | Shared state | Two distinct signed-in users raced for the same volunteer. One request returned 200 and one 409. A forged 600-blanket quantity was ignored. Retrying the winner retained one 10-blanket claim. A different board key returned no board. |
 | Inventory | Releasing restored all 20. A second reservation and delivery left 10 available and 10 delivered at revision 5. Cancelling the completed trip returned 409. Both test accounts were removed. |
 | Browser interaction | A separate local test with a simulated OAuth provider and in-memory store checked the return from sign-in, board creation, reload, release, rebooking, delivery and sign-out. Real email delivery and the hosted browser callback after password entry were outside this test. |
-| Local checks | 34 tests passed, including 11 cloud tests. All 10,003 independent solver comparisons and 164 handler checks passed. The CSV audit covered 253 cases. The mutation suite detected all nine planted defects. |
+| Disruptions on AWS | Concurrent requests for the same fog increment produced one three-minute change. Reusing the ID with different inputs returned 409. A five-minute earlier closing admitted an arrival exactly at closing and rejected a further delay while held. Only after release could the volunteer be withdrawn. At revision 10, the delivered 10 remained recorded and 10 were available. |
+| Guided demo | The public desktop walkthrough displayed 10 → 20 on the two-driver puzzle and 90 → 115 after a cancellation in Delhi. Page width checks on the hosted Dispatch screen passed at 320, 375, 768, 900, 976 and 1,024 pixels. |
+| Day 3 browser checks | Tested the preview, all three event types, changed routes, map cycling, volunteer explanations and Undo. With a simulated account and in-memory board, a conflicting fog update was blocked. A separate cancellation preserved 40 held blankets after reload. |
+| Local checks | 52 tests passed, including 15 cloud tests, 8 disruption tests and 6 explanation tests. A separate deadline calculation checked the surviving trips for 6,945 changes. All 10,003 independent solver comparisons and 164 handler checks passed. The CSV audit covered 253 cases. The mutation suite detected all nine planted defects. |
 
 These checks cover the hackathon demo. They do not validate real-world driving times, sustained load, data recovery or production security. The project rules check selected configuration properties. The stack creates no dedicated CloudTrail trail.
 

@@ -1,0 +1,33 @@
+# WarmLink demo
+
+[Open the four-step walkthrough](https://pozztokyq4.execute-api.ap-southeast-2.amazonaws.com/#demo). Anyone can try it without an account. The **Demo** button starts the same walkthrough in the offline copy.
+
+## Rehearsal
+
+Open the demo in one tab and the hosted planner in another. In the second tab, choose **Delhi winter drive**, confirm zero fog, then sign in under **Cloud** and create a fresh board. Use the built-in fictional data. Check for 120 available, zero reserved and zero delivered. Keep sign-in, the private board key, tokens and personal account details off camera. Close any dialogs before recording.
+
+## Suggested narration for about two minutes
+
+| Time | What to show | What to say |
+| --- | --- | --- |
+| 0–15 s | Demo, step 1. Point to Lake’s empty marker. | “Two shelters each need ten blankets before closing. Asha is eight minutes from North. Sending her there looks sensible, until you see that Kabir needs thirty minutes to reach Lake. Only ten blankets arrive on time.” |
+| 15–30 s | Click **Swap the drivers**. Show both routes and the on-time total. | “WarmLink checks all feasible assignments together. Asha can reach Lake in eighteen minutes. Kabir takes North in twelve. Both arrive before closing. The same two volunteers can now cover all twenty blankets.” |
+| 30–48 s | Click **Simulate a cancellation**. Point to the dashed route and the previous total. | “Now take our larger Delhi example. We have 120 blankets for 140 requests. Kabir cancels. His thirty-blanket route disappears. If everyone else keeps their assignment, just ninety remain on time.” |
+| 48–70 s | Click **Replan the remaining trips**. Point to Karol Bagh and Civil Lines, then the changed trips. | “The solver assigns Arjun and Neha to Karol Bagh. Dev takes Daryaganj. That recovers twenty-five blankets, for 115 on time. Critical and High requests are covered. Civil Lines loses six, and five stay at the hub. The coordinator sees that tradeoff before accepting.” |
+| 70–88 s | Click **Try another disruption**, select **Fog delay** and show the preview. | “We can also test a weather delay or an earlier closing time. Eight extra minutes pushes Asha one minute past closing at Kashmere Gate. WarmLink shows exactly which trips fail and what can still be rescued.” |
+| 88–112 s | Switch to the prepared Cloud board. Reserve Asha’s trip, refresh, then choose **Replan → Fog delay**. Show the protected reservation warning. | “In the shared board, Cognito signs coordinators in. API Gateway sends authenticated requests to Lambda. Lambda recalculates the reservation. DynamoDB accepts the update only if the board revision still matches. Our forty blankets remain reserved, and the team has to resolve the conflict before changing the plan.” |
+| 112–125 s | Close the preview. Show the map or final demo step. | “The times and locations are simulated. WarmLink makes small winter dispatch decisions explainable and lets a team respond when the original plan breaks.” |
+
+## Questions to expect
+
+**Where did the gain of 25 come from?** The reference is 90 blankets on the trips that still work after Kabir cancels. The revised plan fits 115. The original 120 is a separate reference point.
+
+**Why sacrifice Civil Lines?** The current policy fills Critical requests first, then High, then Standard. Civil Lines is Standard. The planner also considers balanced coverage, travel time and trip count. The policy should be reviewed before operational use.
+
+**How does the system explain a decision?** Open a shelter and inspect **Replan without**. The solver removes that volunteer and solves the same problem again. It compares the two results in the same order it uses to choose assignments.
+
+**What does AWS handle?** Lambda serves the application and calculates protected reservations. Cognito supplies the sign-in flow, API Gateway checks tokens and DynamoDB stores each shared board. S3 holds the private release package. The public examples also run offline.
+
+**What remains outside the model?** One hub, six shelters, seven volunteers, one destination per driver and fixed travel estimates. The demo makes no claim about live road conditions or actual deliveries.
+
+**How was AI used?** OpenAI Codex assisted with implementation, testing, design and documentation. The allocation decisions come from a deterministic optimization algorithm.

@@ -1,5 +1,7 @@
+import { isDeepStrictEqual } from 'node:util'
 import { GetCommand, PutCommand, type DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
 import { allocate } from '../engine/allocate.ts'
+import { applyIncident, conflict, type Incident } from '../engine/incident.ts'
 import { validate } from '../engine/model.ts'
 import type { Scenario } from '../scenarios.ts'
 import { remaining, type State } from './remaining.ts'
@@ -15,13 +17,14 @@ export class StoreError extends Error {
   }
 }
 
-type Action = 'claim' | 'cancel' | 'deliver'
-interface Receipt {
-  action: Action
-  driver: string
+// The trip variant matches existing board receipts, including the flat driver field.
+type Receipt = {
   revision: number
   requestId: string
-}
+} & (
+  | { action: 'claim' | 'cancel' | 'deliver'; driver: string }
+  | { action: 'disrupt'; incident: Incident }
+)
 interface Snapshot {
   state: State
   receipts: Receipt[]
@@ -81,18 +84,28 @@ function sanitize(batch: Scenario): Scenario {
 function replay(snapshot: Snapshot, request: Receipt) {
   const found = snapshot.receipts.find((r) => r.requestId === request.requestId)
   if (!found) return false
-  if (
-    found.driver !== request.driver ||
-    found.action !== request.action ||
-    found.revision !== request.revision
-  )
+  // Compare every payload field while ignoring the order of DynamoDB map entries.
+  if (!isDeepStrictEqual(found, request))
     throw new StoreError(409, 'Request ID already used for a different operation.')
   return true
 }
 
-// A workspace is one versioned item. Compute the exact trip on the server,
-// and commit the new claims and request receipt in the same conditional write.
-function transition({ batch, claims, revision }: State, { action, driver }: Receipt): State {
+// Every change to a board and its request receipt shares one conditional write.
+function transition({ batch, claims, revision }: State, request: Receipt): State {
+  if (request.action === 'disrupt') {
+    let updated: Scenario
+    try {
+      updated = applyIncident(batch, request.incident)
+    } catch {
+      throw new StoreError(400, 'Invalid disruption for this board.')
+    }
+    const reason = conflict(updated, claims)
+    if (reason) throw new StoreError(409, reason)
+    // Preserve all booked quantities and ETAs. New reservations use the updated
+    // inputs, after subtracting these same claims from the original supply.
+    return { batch: updated, revision: revision + 1, claims }
+  }
+  const { action, driver } = request
   if (!batch.drivers.some((d) => d.id === driver)) throw new StoreError(404, 'Unknown volunteer.')
   const next = { batch, revision: revision + 1, claims: claims.slice() }
   const i = claims.findIndex((t) => t.driver === driver)
@@ -186,13 +199,13 @@ export class Store {
   }
 
   private async change(workspace: string, request: Receipt): Promise<State> {
-    const { revision, driver, requestId } = request
+    const { revision, requestId } = request
     checkRevision(revision, 1)
     if (
       typeof requestId !== 'string' ||
       !/^[a-zA-Z0-9_-]{1,128}$/.test(requestId) ||
-      typeof driver !== 'string' ||
-      !/^[a-zA-Z0-9-]{1,40}$/.test(driver)
+      (request.action !== 'disrupt' &&
+        (typeof request.driver !== 'string' || !/^[a-zA-Z0-9-]{1,40}$/.test(request.driver)))
     )
       throw new StoreError(400, 'Invalid volunteer or request ID.')
     const current = await this.read(workspace)
@@ -219,5 +232,8 @@ export class Store {
   }
   deliver(workspace: string, revision: number, driver: string, requestId: string) {
     return this.change(workspace, { action: 'deliver', driver, revision, requestId })
+  }
+  disrupt(workspace: string, revision: number, incident: Incident, requestId: string) {
+    return this.change(workspace, { action: 'disrupt', incident, revision, requestId })
   }
 }

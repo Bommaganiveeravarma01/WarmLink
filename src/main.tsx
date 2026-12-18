@@ -1,7 +1,10 @@
 import { useMemo, useState, useEffect, useRef } from 'react'
 import { CloudTab } from './Cloud.tsx'
 import { returning, returningBatch, cloudEnabled } from './cloud/client.ts'
-import { Cloud } from 'lucide-react'
+import { Cloud, Workflow, Undo2 } from 'lucide-react'
+import { Demo } from './Demo.tsx'
+import { Replan, type Preview } from './Replan.tsx'
+import { describeIncident } from './engine/incident.ts'
 import { createRoot } from 'react-dom/client'
 import {
   TriangleAlert,
@@ -73,6 +76,10 @@ function Header({ tab, set, help }: { tab: number; set: (n: number) => void; hel
             <i />
             {cloudEnabled ? 'AWS Sydney' : 'Local demo'}
           </span>
+          <button className="demo-trigger" aria-label="Guided demo" onClick={() => set(4)}>
+            <Play />
+            Demo
+          </button>
           <button onClick={help} aria-label="How it works">
             <CircleHelp />
             <span>How it works</span>
@@ -125,10 +132,12 @@ function Dispatch({
   r,
   select,
   compare,
+  previous,
 }: {
   r: Result
   select: (i: number) => void
   compare: () => void
+  previous?: Result['p']
 }) {
   const { b, p } = r,
     unmet = sum(b.shelters.map((s) => s.need)) - p.delivered
@@ -136,7 +145,7 @@ function Dispatch({
     <>
       <Metrics {...r} />
       <div className="split">
-        <CityMap key={b.name} batch={b} plan={p} onSelect={select} />
+        <CityMap key={b.name} batch={b} plan={p} previous={previous} onSelect={select} />
         <section className="card allocation">
           <div className="panelTop">
             <h2>Shelter allocation</h2>
@@ -273,7 +282,9 @@ function App() {
     return () => window.removeEventListener('storage', sync)
   }, [])
   const [batch, B] = useState<Scenario>(() => returningBatch() ?? history[0]?.batch ?? scenarios[0])
-  const [tab, T] = useState(returning ? 3 : 0),
+  const [replan, showReplan] = useState(false)
+  const [last, setLast] = useState<{ batch: Scenario; result: Preview; label: string } | null>(null)
+  const [tab, T] = useState(returning ? 3 : location.hash === '#demo' ? 4 : 0),
     [help, G] = useState(false),
     [edit, E] = useState(false),
     [detail, D] = useState(-1)
@@ -285,12 +296,31 @@ function App() {
   )
   const original = scenarios.find((s) => s.name === batch.name)!
   function navigate(t: number) {
-    if (cloudEnabled) window.history.replaceState(null, '', t === 3 ? '/#cloud' : '/')
+    try {
+      window.history.replaceState(
+        null,
+        '',
+        location.pathname + (t === 4 ? '#demo' : t === 3 ? '#cloud' : ''),
+      )
+    } catch {
+      /* A file preview may not allow rewriting the URL. */
+    }
     T(t)
     C(false)
     M('')
     window.scrollTo(0, 0)
   }
+  useEffect(() => {
+    const syncRoute = () => {
+      D(-1)
+      E(false)
+      G(false)
+      showReplan(false)
+      navigate(location.hash === '#demo' ? 4 : location.hash === '#cloud' ? 3 : 0)
+    }
+    window.addEventListener('hashchange', syncRoute)
+    return () => window.removeEventListener('hashchange', syncRoute)
+  }, [])
   function persist(items: Run[]) {
     H(items)
     try {
@@ -305,11 +335,13 @@ function App() {
       )
     }
   }
-  function run(b: Scenario) {
+  function run(b: Scenario, announce = true) {
     navigate(tab === 1 && !edit ? 1 : 0)
     B(b)
+    setLast(null)
     E(false)
-    M('Plan updated · ' + b.stock + ' blankets in stock · ' + b.delay + ' min fog delay')
+    if (announce)
+      M('Plan updated · ' + b.stock + ' blankets in stock · ' + b.delay + ' min fog delay')
     const previous = memoryOnly.current ? history : loadHistory(history)
     persist([{ batch: b, at: Date.now() }, ...previous].slice(0, historyLimit))
   }
@@ -321,7 +353,17 @@ function App() {
     <>
       <Header tab={tab} set={navigate} help={() => G(true)} />
       <main className="wrap">
-        {tab === 3 ? (
+        {tab === 4 ? (
+          <Demo
+            exit={() => navigate(0)}
+            explore={() => {
+              setLast(null)
+              B(scenarios[0])
+              navigate(0)
+              showReplan(true)
+            }}
+          />
+        ) : tab === 3 ? (
           <CloudTab batch={batch} />
         ) : (
           <>
@@ -336,7 +378,7 @@ function App() {
                 )}
               </div>
               {tab !== 2 ? (
-                <div className="actions">
+                <div className="actions dispatch-actions">
                   <Choose
                     label="Sample scenario"
                     icon={<Layers />}
@@ -348,9 +390,15 @@ function App() {
                     <Download />
                     Export CSV
                   </button>
-                  <button className="btn primary" onClick={input}>
+                  <button className={tab === 0 ? 'btn' : 'btn primary'} onClick={input}>
                     <SlidersHorizontal /> Edit inputs
                   </button>
+                  {tab === 0 && (
+                    <button className="btn primary" onClick={() => showReplan(true)}>
+                      <Workflow />
+                      Replan
+                    </button>
+                  )}
                 </div>
               ) : (
                 !!history.length && (
@@ -385,7 +433,27 @@ function App() {
                 <button onClick={() => M('')}>Dismiss</button>
               </div>
             )}
-            {tab === 0 && <Dispatch r={r} select={D} compare={() => navigate(1)} />}
+            {tab === 0 && last && (
+              <div className="notice incident-notice" role="status">
+                <div>
+                  <strong>{last.label}</strong> · {last.result.surviving} blankets on surviving
+                  trips → {last.result.after.delivered} after replanning.{' '}
+                  <span>Map labels show changes from the original plan.</span>
+                </div>
+                <button onClick={() => run(last.batch)}>
+                  <Undo2 />
+                  Undo
+                </button>
+              </div>
+            )}
+            {tab === 0 && (
+              <Dispatch
+                r={r}
+                select={D}
+                previous={last?.result.before}
+                compare={() => navigate(1)}
+              />
+            )}
             {tab === 1 && <Comparison {...r} back={() => navigate(0)} />}
             {tab === 2 && (
               <div className="card history">
@@ -414,6 +482,7 @@ function App() {
                     key={i}
                     onClick={() => {
                       B(b)
+                      setLast(null)
                       navigate(0)
                     }}
                   >
@@ -434,6 +503,17 @@ function App() {
           </>
         )}
       </main>
+      {replan && (
+        <Replan
+          batch={batch}
+          close={() => showReplan(false)}
+          confirm={(event, result) => {
+            showReplan(false)
+            run(result.next, false)
+            setLast({ batch, result, label: describeIncident(batch, event) })
+          }}
+        />
+      )}
       {help && <Guide close={() => G(false)} />}
       {detail >= 0 && <Why {...r} index={detail} close={() => D(-1)} edit={input} />}
       {edit && <Editor data={batch} original={original} close={() => E(false)} save={run} />}

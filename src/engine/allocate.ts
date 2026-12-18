@@ -1,7 +1,7 @@
 import { priorities, validate } from './model.ts'
 import type { Batch, Driver, Trip, Plan } from './model.ts'
 
-function summarize(batch: Batch, trips: Trip[], examined: number): Plan {
+export function summarize(batch: Batch, trips: Trip[], examined: number): Plan {
   const coverage: Record<string, number> = Object.fromEntries(batch.shelters.map((s) => [s.id, 0]))
   let minutes = 0,
     delivered = 0

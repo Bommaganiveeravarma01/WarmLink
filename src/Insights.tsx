@@ -1,9 +1,101 @@
+import { useMemo, useState } from 'react'
+import { withoutVolunteer, fasterOption } from './engine/explain.ts'
+import './explain.css'
 import { access } from './engine/access.ts'
-import { ArrowRight, ChartNoAxesCombined, Clock3, Lightbulb, SlidersHorizontal } from 'lucide-react'
+import {
+  UserRoundMinus,
+  ChevronDown,
+  ArrowRight,
+  ChartNoAxesCombined,
+  Clock3,
+  Lightbulb,
+  SlidersHorizontal,
+} from 'lucide-react'
 import type { Scenario } from './scenarios.ts'
-import type { Plan } from './engine/model.ts'
+import type { Plan, Trip } from './engine/model.ts'
 import { Dialog, priorities, Title, tone, sum } from './ui.tsx'
 export type Result = { b: Scenario; p: Plan; baseline: Plan }
+
+function replacementSummary(moves: ReturnType<typeof withoutVolunteer>['moves'], coverage: number) {
+  const blankets = (q: number) => q + (q === 1 ? ' blanket' : ' blankets')
+  if (!coverage) return 'The revised plan leaves this shelter unserved.'
+  if (!moves.length) return 'The remaining team covers ' + blankets(coverage) + ' here.'
+  if (moves.length > 2)
+    return (
+      moves.length +
+      ' new volunteers join this route. The shelter receives ' +
+      blankets(coverage) +
+      ' in the revised plan.'
+    )
+  return moves
+    .map(({ name, from, quantity, eta }) => {
+      const action = from ? ' switches here from ' + from : ' steps in from standby'
+      return name + action + ' with ' + blankets(quantity) + ' in ' + eta + ' min.'
+    })
+    .join(' ')
+}
+
+function AssignmentImpact({ b, p, trips }: Pick<Result, 'b' | 'p'> & { trips: Trip[] }) {
+  const [driverId, setDriver] = useState(trips[0].driver)
+  const assigned = trips.map((t) => b.drivers.find((d) => d.id === t.driver)!)
+  const driver = assigned.find((d) => d.id === driverId) ?? assigned[0]
+  const { next, changes, moves, reason } = useMemo(
+    () => withoutVolunteer(b, p, driver.id),
+    [b, p, driver.id],
+  )
+  const coverage = next.coverage[trips[0].shelter]
+  return (
+    <section className="assignment-impact" aria-label="Volunteer cancellation impact">
+      <div className="impact-heading">
+        <UserRoundMinus size={17} aria-hidden />
+        {assigned.length === 1 ? (
+          <h4>If {driver.name} cancels</h4>
+        ) : (
+          <>
+            <h4>Replan without</h4>
+            <label className="choose">
+              <select
+                aria-label="Volunteer to exclude from this comparison"
+                value={driver.id}
+                onChange={(e) => setDriver(e.target.value)}
+              >
+                {assigned.map((d) => (
+                  <option value={d.id} key={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown aria-hidden />
+            </label>
+          </>
+        )}
+      </div>
+      <div aria-live="polite" aria-atomic="true">
+        <p>
+          {replacementSummary(moves, coverage)} {reason}
+        </p>
+        {!!changes.length && (
+          <div className="impact-counts" aria-label="Blankets before and after replanning">
+            <span>
+              All shelters{' '}
+              <strong>
+                {p.delivered} → {next.delivered}
+              </strong>
+            </span>
+            {changes.map((s) => (
+              <span key={s.id}>
+                {s.name}{' '}
+                <strong>
+                  {s.before} → {s.after}
+                </strong>
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}
 
 export function Why({
   b,
@@ -16,6 +108,7 @@ export function Why({
   const s = b.shelters[j]
   const trips = p.trips.filter((t) => t.shelter === s.id)
   const { eligible, capacity, earliest } = access(b, s)
+  const faster = fasterOption(b, p, s.id)
   const qty = p.coverage[s.id]
   const unmet = s.need - qty
   const available = b.drivers.filter((d) => d.available)
@@ -55,7 +148,10 @@ export function Why({
         <h3>
           {qty} of {s.need} blankets planned
         </h3>
-        <p>{unmetReason}</p>
+        <p>
+          {unmetReason}
+          {faster && ' ' + faster}
+        </p>
         {eligible.length === 1 && (
           <p className="note">
             <Lightbulb />
@@ -63,6 +159,7 @@ export function Why({
             cancel, no other driver can meet this deadline.
           </p>
         )}
+        {!!trips.length && <AssignmentImpact b={b} p={p} trips={trips} />}
         <h4>Volunteer options</h4>
         <table className="options">
           <thead>
@@ -245,12 +342,19 @@ export function Guide({ close }: { close: () => void }) {
           Select “Last two deliveries” and open Compare. Then add three minutes of fog. Can either
           volunteer still reach Lake in time?
         </p>
+        <h4>When conditions change</h4>
+        <p>
+          Open Replan to preview a cancellation, extra fog or an earlier closing. Compare the
+          surviving trips with the revised plan. Use Undo to return to the previous local plan. On a
+          shared board, Replan updates everyone’s remaining trips while protecting reserved and
+          delivered loads.
+        </p>
         <h4>Planning and sharing</h4>
         <p>
           The sample routes, people and requests are fictional. Each shelter keeps its illustrative
           map position when other sites are removed. Trip times include the fog delay. Dispatch
-          stays local. Only creating a cloud board sends the plan inputs to AWS. No messages go to
-          drivers.
+          stays local. Creating a cloud board sends a copy of the inputs to AWS. Changes on that
+          board are shared. No messages go to drivers.
         </p>
         <p>
           The last 12 runs are stored in this browser when storage is available. Clearing history

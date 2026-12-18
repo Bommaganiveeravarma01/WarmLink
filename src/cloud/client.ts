@@ -1,4 +1,5 @@
 import type { State } from './remaining.ts'
+import type { Incident } from '../engine/incident.ts'
 import { readHistory } from '../history.ts'
 import type { Scenario } from '../scenarios.ts'
 
@@ -103,8 +104,14 @@ export class CloudError extends Error {
 }
 export async function request(
   token: string,
-  action: 'get' | 'init' | 'claim' | 'cancel' | 'deliver',
-  options?: { batch?: Scenario; revision?: number; driver?: string; requestId?: string },
+  action: 'get' | 'init' | 'claim' | 'cancel' | 'deliver' | 'disrupt',
+  options?: {
+    batch?: Scenario
+    revision?: number
+    driver?: string
+    requestId?: string
+    incident?: Incident
+  },
 ): Promise<State | null> {
   const s = identity()
   if (!cloudEnabled || !s) throw new CloudError(401)

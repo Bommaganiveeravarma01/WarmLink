@@ -2,7 +2,11 @@
 
 WarmLink helps winter relief coordinators decide who can deliver blankets before shelters close. The local planner compares assignments. The optional shared board lets teammates reserve a trip, release it or record a completed delivery.
 
-**Day 2 · Shared inventory · December 18, 2026**
+**Day 3 · Disruption planning and guided demo**
+
+[Start the four-step demo on AWS](https://pozztokyq4.execute-api.ap-southeast-2.amazonaws.com/#demo) · [Demo script and rehearsal checklist](docs/demo.md)
+
+The public demo shows two decisions. A driver swap raises on-time coverage from 10 blankets to 20. In the Delhi sample, losing a volunteer cuts the remaining plan from 120 to 90. WarmLink recovers 25 through reassignment, with 115 blankets planned on time. These are computed sample outcomes.
 
 Use fictional names and requests. Travel times, map locations and sample data are simulated. WarmLink sends no messages to volunteers.
 
@@ -28,6 +32,13 @@ Open the loopback address printed by Vite. The build also produces `dist/WarmLin
 
 **Export CSV** includes each shelter, including unserved ones. When several drivers serve one shelter, requested and allocated totals appear once. Sum the Load column for all trips. **History** reopens earlier inputs and computes a fresh plan using the current engine.
 
+## Respond to a disruption
+
+1. Pick **Delhi winter drive** in Dispatch. Choose **Replan → Volunteer cancels → Kabir Singh**. Check the number of blankets on surviving trips and the proposed changes to each driver’s load.
+2. Choose **Apply new plan**. The map marks changed quantities and a dashed route to Civil Lines. Use the arrows to cycle between shelters. Select Karol Bagh and use **Replan without** to see how the solution depends on each assigned driver.
+3. Choose **Undo** to restore the previous inputs. Try adding eight minutes of fog or an earlier closing time. Previewing an event leaves the active plan alone until you apply it.
+4. On a shared board, **Replan** works on available inventory. The team sees accepted changes after a refresh. A conflicting update leaves existing reservations in place. Cloud changes have no local Undo.
+
 ## Try a shared board
 
 Use the hosted build for this walkthrough. See [Deployment and testing](docs/deployment.md) for setup and checks.
@@ -45,6 +56,8 @@ The board checks for changes every 15 seconds while visible and idle. A conflict
 | File | Responsibility |
 | --- | --- |
 | [Engine](src/engine/) | Input checks, exact solver, nearest-first baseline and warnings |
+| [Replanning](src/engine/incident.ts) and [explanations](src/engine/explain.ts) | Compare surviving trips, recompute assignments and measure the effect of losing a driver |
+| [Guided demo](src/Demo.tsx) and [preview](src/Replan.tsx) | Walk through both scenarios and preview changes |
 | [Sample inputs](src/scenarios.ts) | Three fictional dispatch batches |
 | [Editor](src/Editor.tsx) and [map](src/CityMap.tsx) | Change inputs and inspect routes |
 | [Plan insights](src/Insights.tsx) | Compare plans and explain eligibility |

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
+import { setTimeout as wait } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import { scenarios } from '../src/scenarios.ts'
 import { remaining } from '../src/cloud/remaining.ts'
@@ -149,6 +150,37 @@ async function run() {
   assert.equal(remaining(final).stock, 10)
   console.log(
     'Release, re-reservation, delivery, delivery lock and final inventory passed across both accounts.',
+  )
+  // Refill the demo API's five-request-per-second allowance before the second burst.
+  await wait(2500)
+  const fog = { revision: 5, requestId: randomUUID(), incident: { kind: 'delay', minutes: 3 } }
+  const [first, retry] = await Promise.all([a, b].map((who) => board('disrupt', fog, 200, who)))
+  assert.deepEqual(first.data, retry.data)
+  assert.equal(first.data.revision, 6)
+  assert.equal(first.data.batch.delay, 3)
+  assert.deepEqual(first.data.claims, final.claims)
+  await board('disrupt', { ...fog, incident: { kind: 'delay', minutes: 2 } }, 409)
+  const disrupt = (revision, incident, status = 200) =>
+    board('disrupt', { revision, incident, requestId: randomUUID() }, status, b)
+  const early = await disrupt(6, { kind: 'closeEarly', shelter: 's0', minutes: 5 })
+  assert.equal(early.data.batch.shelters[0].closes, 15)
+  const second = { driver: 'd1', requestId: randomUUID() }
+  await board('claim', { ...second, revision: 6 }, 409)
+  const held = (await board('claim', { ...second, revision: 7 })).data
+  assert.equal(held.claims[1].eta, 15)
+  assert.equal(remaining(held).stock, 0)
+  const withdraw = { kind: 'cancelDriver', driver: 'd1' }
+  await disrupt(8, { kind: 'delay', minutes: 1 }, 409)
+  await disrupt(8, withdraw, 409)
+  await board('cancel', { driver: 'd1', revision: 8, requestId: randomUUID() })
+  await disrupt(9, withdraw)
+  const updated = (await board('get')).data
+  assert.equal(updated.revision, 10)
+  assert.equal(updated.batch.drivers[1].available, false)
+  assert.deepEqual(updated.claims, final.claims)
+  assert.equal(remaining(updated).stock, 10)
+  console.log(
+    'Disruption retries, stale revisions, updated arrival times, reservation protection and volunteer withdrawal passed.',
   )
 }
 try {

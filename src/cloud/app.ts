@@ -103,11 +103,12 @@ export async function dispatch(event: Event, getStore = storage) {
   if (typeof payload?.token !== 'string' || !/^[a-f0-9]{64}$/.test(payload.token))
     return json(400, { error: 'Invalid board key.' })
   const pk = createHash('sha256').update(payload.token).digest('hex')
-  const { action, revision, driver, requestId, batch } = payload
+  const { action, revision, driver, requestId, batch, incident } = payload
   try {
     const db = getStore()
     if (action === 'get') return json(200, await db.get(pk))
     if (action === 'init' && revision === 0) return json(201, await db.init(pk, batch, 0))
+    if (action === 'disrupt') return json(200, await db.disrupt(pk, revision, incident, requestId))
     if (action === 'claim' || action === 'deliver' || action === 'cancel')
       return json(
         200,

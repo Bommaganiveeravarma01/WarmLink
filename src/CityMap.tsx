@@ -1,6 +1,18 @@
 import { useId, useRef, useState, memo } from 'react'
-import { Warehouse, Maximize2, Plus, Minus, LocateFixed, X } from 'lucide-react'
-import type { Plan } from './engine/model.ts'
+import {
+  Warehouse,
+  Maximize2,
+  Plus,
+  Minus,
+  LocateFixed,
+  ChevronLeft,
+  ChevronRight,
+  ArrowUpRight,
+  X,
+} from 'lucide-react'
+import type { Plan, Shelter } from './engine/model.ts'
+import { access } from './engine/access.ts'
+import './map-day3.css'
 import { mapSlots, type Scenario } from './scenarios.ts'
 import { Dialog, priorities, tone } from './ui.tsx'
 
@@ -169,9 +181,84 @@ const City = memo(function City() {
     </svg>
   )
 })
-type MapProps = { batch: Scenario; plan: Plan; onSelect: (j: number) => void }
-function View({ batch, plan, onSelect }: MapProps) {
+type MapProps = {
+  batch: Scenario
+  plan: Plan
+  previous?: Plan
+  onSelect: (j: number) => void
+}
+
+// Compare the trips within a shelter by driver ID. A time change alone is
+// different from a reassignment, even when the final quantities are equal.
+function routeInfo({ batch, plan, previous }: MapProps, site: Shelter) {
+  const id = site.id
+  const quantity = plan.coverage[id]
+  const trips = plan.trips.filter((t) => t.shelter === id)
+  const before = previous?.coverage[id]
+  let change = ''
+  let badge = ''
+  let rank = 0
+  if (previous && typeof before === 'number') {
+    const old = previous.trips.filter((t) => t.shelter === id)
+    const byDriver = new Map(old.map((t) => [t.driver, t]))
+    if (before !== quantity) {
+      change = quantity === 0 ? 'Route lost' : before === 0 ? 'New route' : 'Load changed'
+      badge = before + ' → ' + quantity
+      rank = quantity === 0 ? 5 : quantity < before ? 4 : 3
+    } else if (old.length !== trips.length || trips.some((t) => !byDriver.has(t.driver))) {
+      badge = 'Reassigned'
+      change = 'Volunteers changed'
+      rank = 2
+    } else if (trips.some((t) => byDriver.get(t.driver)?.quantity !== t.quantity)) {
+      badge = 'Loads'
+      change = 'Loads redistributed'
+      rank = 2
+    } else if (trips.some((t) => byDriver.get(t.driver)?.eta !== t.eta)) {
+      badge = 'ETA'
+      change = 'Arrival time changed'
+      rank = 1
+    }
+  }
+  let summary: string
+  if (trips.length) {
+    const latest = Math.max(...trips.map((t) => t.eta))
+    const margin = site.closes - latest
+    const names = trips.map(
+      (t) => batch.drivers.find((d) => d.id === t.driver)!.name + ' · ' + t.eta + ' min',
+    )
+    summary =
+      names.join(' / ') +
+      ' · ' +
+      (trips.length > 1 ? 'Last arrival ' : '') +
+      (margin ? margin + ' min early' : 'at closing')
+  } else {
+    const { earliest, eligible } = access(batch, site)
+    summary = !isFinite(earliest)
+      ? 'No available volunteers'
+      : !eligible.length
+        ? 'Fastest arrival ' + earliest + ' min · ' + (earliest - site.closes) + ' min late'
+        : !batch.stock
+          ? 'No blankets in stock'
+          : !plan.remaining
+            ? 'All stock assigned to other shelters'
+            : 'No trip assigned in this plan'
+  }
+  return { site, quantity, summary, badge, change, rank, lost: quantity === 0 && !!before }
+}
+type Route = ReturnType<typeof routeInfo>
+function View({
+  batch,
+  onSelect,
+  routes,
+  active,
+  focus,
+}: MapProps & {
+  routes: Route[]
+  active: number
+  focus: (index: number) => void
+}) {
   const slots = mapSlots(batch.shelters)
+  const current = routes[active]
   const [zoom, Z] = useState(1),
     [pos, P] = useState([0, 0])
   const drag = useRef<number[] | null>(null)
@@ -181,98 +268,185 @@ function View({ batch, plan, onSelect }: MapProps) {
     Z(z)
   }
   const point = (x: number, y: number) => ({ left: x / 8.2 + '%', top: y / 4.2 + '%' })
+  function centerRoute(index: number) {
+    focus(index)
+    if (zoom > 1) {
+      const [x, y] = sites[slots[index]]
+      move((50 - x / 8.2) * zoom, (50 - y / 4.2) * zoom, zoom)
+    }
+  }
   return (
-    <div
-      className={'atlas' + (zoom > 1 ? ' pannable' : '')}
-      onPointerDown={(e) => {
-        if (zoom <= 1 || (e.target as HTMLElement).closest('button')) return
-        e.currentTarget.setPointerCapture(e.pointerId)
-        drag.current = [e.clientX, e.clientY, ...pos]
-      }}
-      onPointerMove={(e) => {
-        if (!drag.current) return
-        const [x, y, l, t] = drag.current
-        move(
-          l + (100 * (e.clientX - x)) / e.currentTarget.clientWidth,
-          t + (100 * (e.clientY - y)) / e.currentTarget.clientHeight,
-          zoom,
-        )
-      }}
-      onLostPointerCapture={() => (drag.current = null)}
-      onPointerUp={() => (drag.current = null)}
-    >
+    <>
       <div
-        className="plane"
-        style={{
-          width: zoom * 100 + '%',
-          height: zoom * 100 + '%',
-          left: 50 - 50 * zoom + pos[0] + '%',
-          top: 50 - 50 * zoom + pos[1] + '%',
+        className={'atlas' + (zoom > 1 ? ' pannable' : '')}
+        onPointerDown={(e) => {
+          if (zoom <= 1 || (e.target as HTMLElement).closest('button')) return
+          e.currentTarget.setPointerCapture(e.pointerId)
+          drag.current = [e.clientX, e.clientY, ...pos]
         }}
+        onPointerMove={(e) => {
+          if (!drag.current) return
+          const [x, y, l, t] = drag.current
+          move(
+            l + (100 * (e.clientX - x)) / e.currentTarget.clientWidth,
+            t + (100 * (e.clientY - y)) / e.currentTarget.clientHeight,
+            zoom,
+          )
+        }}
+        onLostPointerCapture={() => (drag.current = null)}
+        onPointerUp={() => (drag.current = null)}
       >
-        <City />
-        <svg className="streets" viewBox="0 0 820 420" preserveAspectRatio="none" aria-hidden>
-          {batch.shelters.map(
-            (s, j) =>
-              plan.coverage[s.id] > 0 && (
-                <g
-                  key={s.id}
-                  className={tone(s.priority)}
-                  fill="none"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d={sites[slots[j]][2]} stroke="white" strokeWidth="8" />
-                  <path d={sites[slots[j]][2]} stroke="var(--hue)" strokeWidth="4.5" />
-                </g>
-              ),
-          )}
-        </svg>
-        {batch.shelters.map((s, j) => (
-          <button
-            key={s.id}
-            onClick={() => onSelect(j)}
-            aria-label={s.name + ', ' + plan.coverage[s.id] + ' of ' + s.need + ' blankets'}
-            className={'pin ' + tone(s.priority) + (plan.coverage[s.id] ? '' : ' missed')}
-            style={point(sites[slots[j]][0], sites[slots[j]][1])}
-          >
-            <strong>{j + 1}</strong>
-            <span>{s.name}</span>
-          </button>
-        ))}
-        <div className="pin hub" style={point(370, 230)}>
-          <strong>
-            <Warehouse size={19} />
-          </strong>
-          <span>{batch.hub}</span>
+        <div
+          className="plane"
+          style={{
+            width: zoom * 100 + '%',
+            height: zoom * 100 + '%',
+            left: 50 - 50 * zoom + pos[0] + '%',
+            top: 50 - 50 * zoom + pos[1] + '%',
+          }}
+        >
+          <City />
+          <svg className="streets" viewBox="0 0 820 420" preserveAspectRatio="none" aria-hidden>
+            {routes.map(
+              ({ site, quantity, lost }, j) =>
+                (quantity > 0 || lost) && (
+                  <g
+                    key={site.id}
+                    className={tone(site.priority)}
+                    fill="none"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path
+                      d={sites[slots[j]][2]}
+                      stroke="white"
+                      strokeWidth={active === j ? 10 : 8}
+                    />
+                    <path
+                      d={sites[slots[j]][2]}
+                      stroke={lost ? '#737a87' : 'var(--hue)'}
+                      strokeDasharray={lost ? '6 9' : undefined}
+                      strokeWidth={active === j ? 6 : 4}
+                      opacity={active === j ? 1 : 0.86}
+                    />
+                  </g>
+                ),
+            )}
+          </svg>
+          {routes.map(({ site, quantity, badge, change, lost }, j) => {
+            const flag = badge || (quantity < site.need ? quantity + '/' + site.need : '')
+            return (
+              <button
+                key={site.id}
+                onClick={() => {
+                  focus(j)
+                  onSelect(j)
+                }}
+                onMouseEnter={() => focus(j)}
+                onFocus={(e) =>
+                  e.currentTarget.matches(':focus-visible') ? centerRoute(j) : focus(j)
+                }
+                aria-label={[site.name, quantity + ' of ' + site.need + ' blankets', change]
+                  .filter(Boolean)
+                  .join(', ')}
+                aria-current={active === j ? 'true' : undefined}
+                className={
+                  'pin ' +
+                  tone(site.priority) +
+                  (!quantity ? ' missed' : quantity < site.need ? ' partial' : '')
+                }
+                style={point(sites[slots[j]][0], sites[slots[j]][1])}
+              >
+                <strong>{j + 1}</strong>
+                {flag && (
+                  <small className={'route-flag' + (lost ? ' lost' : badge ? ' changed' : '')}>
+                    {flag}
+                  </small>
+                )}
+                <span>{site.name}</span>
+              </button>
+            )
+          })}
+          <div className="pin hub" style={point(370, 230)}>
+            <strong>
+              <Warehouse size={19} />
+            </strong>
+            <span>{batch.hub}</span>
+          </div>
         </div>
+        <div className="mapTools">
+          <button
+            aria-label="Zoom in"
+            disabled={zoom >= 2.5}
+            onClick={() => move(pos[0], pos[1], zoom + 0.5)}
+          >
+            <Plus />
+          </button>
+          <button
+            aria-label="Zoom out"
+            disabled={zoom <= 1}
+            onClick={() => move(pos[0], pos[1], zoom - 0.5)}
+          >
+            <Minus />
+          </button>
+          <button aria-label="Recenter map" onClick={() => move(0, 0, 1)}>
+            <LocateFixed />
+          </button>
+        </div>
+        <small className="attribution">Illustrative map</small>
       </div>
-      <div className="mapTools">
-        <button
-          aria-label="Zoom in"
-          disabled={zoom >= 2.5}
-          onClick={() => move(pos[0], pos[1], zoom + 0.5)}
-        >
-          <Plus />
-        </button>
-        <button
-          aria-label="Zoom out"
-          disabled={zoom <= 1}
-          onClick={() => move(pos[0], pos[1], zoom - 0.5)}
-        >
-          <Minus />
-        </button>
-        <button aria-label="Recenter map" onClick={() => move(0, 0, 1)}>
-          <LocateFixed />
-        </button>
-      </div>
-      <small className="attribution">Illustrative map</small>
-    </div>
+      {current && (
+        <div className={'route-inspector ' + tone(current.site.priority)}>
+          <button
+            className="route-details"
+            onClick={() => onSelect(active)}
+            aria-label={'View details for ' + current.site.name}
+          >
+            <b>{active + 1}</b>
+            <span aria-live="polite" aria-atomic="true">
+              <span className="route-info">
+                <strong>
+                  {current.site.name} <ArrowUpRight aria-hidden />
+                </strong>
+                <span>
+                  {current.quantity}/{current.site.need} blankets
+                </span>
+                {current.change && <em>{current.change}</em>}
+              </span>
+              <span className="route-assignment">{current.summary}</span>
+            </span>
+          </button>
+          {routes.length > 1 && (
+            <div className="route-cycle">
+              <button
+                aria-label="Previous shelter on map"
+                onClick={() => centerRoute((active + routes.length - 1) % routes.length)}
+              >
+                <ChevronLeft />
+              </button>
+              <button
+                aria-label="Next shelter on map"
+                onClick={() => centerRoute((active + 1) % routes.length)}
+              >
+                <ChevronRight />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </>
   )
 }
 
 export function CityMap(props: MapProps) {
   const [large, L] = useState(false)
+  const [selection, setSelection] = useState<{ plan: Plan; index: number }>()
+  const routes = props.batch.shelters.map((site) => routeInfo(props, site))
+  const initial = routes.reduce((best, r, j) => (r.rank > routes[best].rank ? j : best), 0)
+  const active = selection?.plan === props.plan ? selection.index : initial
+  function focus(index: number) {
+    if (index !== active) setSelection({ plan: props.plan, index })
+  }
   const panel = (isLarge: boolean) => (
     <>
       <div className="panelTop">
@@ -295,6 +469,9 @@ export function CityMap(props: MapProps) {
       </div>
       <View
         {...props}
+        routes={routes}
+        active={active}
+        focus={focus}
         onSelect={(j) => {
           L(false)
           props.onSelect(j)

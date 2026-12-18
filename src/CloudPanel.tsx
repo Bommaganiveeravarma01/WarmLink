@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
+  Workflow,
   Boxes,
   Check,
   CircleCheck,
@@ -24,6 +25,8 @@ import type { Trip } from './engine/model.ts'
 import type { Scenario } from './scenarios.ts'
 import { Dialog, initials, sum, Title, tone } from './ui.tsx'
 import './cloud-panel.css'
+import { Replan } from './Replan.tsx'
+import { describeIncident, type Incident } from './engine/incident.ts'
 
 type SavedBoard = { token: string; title: string; opened: number }
 type Board = { token: string; state: State }
@@ -31,7 +34,14 @@ type Change = 'claim' | 'cancel' | 'deliver'
 type Command =
   | { action: 'init'; token: string; batch: Scenario }
   | { action: Change; token: string; revision: number; requestId: string; trip: Trip }
-type Panel = 'boards' | 'share' | Command | null
+type Disruption = {
+  action: 'disrupt'
+  token: string
+  revision: number
+  requestId: string
+  incident: Incident
+}
+type Panel = 'boards' | 'share' | 'replan' | Command | null
 const validKey = /^[a-f0-9]{64}$/
 const changeLabels = { claim: 'Reserve', cancel: 'Release', deliver: 'Mark delivered' }
 
@@ -114,6 +124,13 @@ function Workspace({ batch, storageKey }: { batch: Scenario; storageKey: string 
   // Foreground actions invalidate an older in-flight background read.
   const generation = useRef(0)
   const writing = useRef(false)
+  const pendingIncident = useRef<{ body: string; requestId: string } | null>(null)
+  function incidentId(incident: Incident) {
+    const body = JSON.stringify([board?.token, board?.state.revision, incident])
+    if (pendingIncident.current?.body !== body)
+      pendingIncident.current = { body, requestId: crypto.randomUUID() }
+    return pendingIncident.current.requestId
+  }
   const state = board?.state
 
   function open(next: Panel) {
@@ -199,7 +216,7 @@ function Workspace({ batch, storageKey }: { batch: Scenario; storageKey: string 
     }
   }, [board, panel, busy])
 
-  async function apply(cmd: Command) {
+  async function apply(cmd: Command | Disruption) {
     if (writing.current) return
     writing.current = true
     const id = ++generation.current
@@ -210,17 +227,27 @@ function Workspace({ batch, storageKey }: { batch: Scenario; storageKey: string 
       const next =
         cmd.action === 'init'
           ? await request(cmd.token, 'init', { revision: 0, batch: cmd.batch })
-          : await request(cmd.token, cmd.action, {
-              revision: cmd.revision,
-              driver: cmd.trip.driver,
-              requestId: cmd.requestId,
-            })
+          : cmd.action === 'disrupt'
+            ? await request(cmd.token, 'disrupt', {
+                revision: cmd.revision,
+                requestId: cmd.requestId,
+                incident: cmd.incident,
+              })
+            : await request(cmd.token, cmd.action, {
+                revision: cmd.revision,
+                driver: cmd.trip.driver,
+                requestId: cmd.requestId,
+              })
       if (id !== generation.current) return
       if (!next) throw Error('Missing board')
       accept(cmd.token, next, cmd.action === 'init')
       setPanel(null)
       setMessage(
         {
+          disrupt:
+            cmd.action === 'disrupt'
+              ? describeIncident(next.batch, cmd.incident) + '. The board has been replanned.'
+              : '',
           init: 'Board created. Stock is available for reservations.',
           claim: 'Trip reserved. The assigned blankets are held for this volunteer.',
           cancel: 'Reservation released. The available trips have been recalculated.',
@@ -289,11 +316,13 @@ function Workspace({ batch, storageKey }: { batch: Scenario; storageKey: string 
       ? 'Open a board'
       : panel === 'share'
         ? 'Share this board'
-        : panel?.action === 'init'
-          ? 'Create a shared board'
-          : panel
-            ? changeLabels[panel.action] + ' trip'
-            : ''
+        : panel === 'replan'
+          ? 'Replan'
+          : panel?.action === 'init'
+            ? 'Create a shared board'
+            : panel
+              ? changeLabels[panel.action] + ' trip'
+              : ''
   const feedback = error ? (
     <div className="cl-alert" role="alert">
       {error}
@@ -350,6 +379,7 @@ function Workspace({ batch, storageKey }: { batch: Scenario; storageKey: string 
           lastSync={lastSync}
           change={change}
           start={start}
+          replan={() => open('replan')}
         />
       ) : busy && !panel ? (
         <div className="card empty" role="status">
@@ -387,133 +417,160 @@ function Workspace({ batch, storageKey }: { batch: Scenario; storageKey: string 
           </button>
         </section>
       )}
-      {panel && (
-        <Dialog label={title} close={close} className="cl-dialog">
-          <Title title={title} close={close} />
-          <div className="details">
-            {panel === 'boards' ? (
-              <>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    const key = joinKey.trim().toLowerCase()
-                    if (!validKey.test(key))
-                      setError('Paste the complete 64-character WarmLink board key.')
-                    else void load(key, 'switch')
-                  }}
-                >
-                  <label>
-                    Private board key
-                    <input
-                      autoComplete="off"
-                      type="password"
-                      value={joinKey}
-                      disabled={busy}
-                      onChange={(e) => {
-                        setJoinKey(e.target.value)
-                        setError('')
-                      }}
-                      placeholder="Paste a WarmLink board key"
-                      required
-                    />
-                  </label>
-                  <button type="submit" className="btn primary" disabled={busy || !joinKey.trim()}>
-                    Join board <ArrowRight />
-                  </button>
-                </form>
-                {recent.length > 0 && (
+      {panel === 'replan'
+        ? board && (
+            <Replan
+              batch={board.state.batch}
+              state={board.state}
+              close={close}
+              busy={busy}
+              error={error}
+              confirm={(incident) =>
+                void apply({
+                  action: 'disrupt',
+                  incident,
+                  token: board.token,
+                  requestId: incidentId(incident),
+                  revision: board.state.revision,
+                })
+              }
+            />
+          )
+        : panel && (
+            <Dialog label={title} close={close} className="cl-dialog">
+              <Title title={title} close={close} />
+              <div className="details">
+                {panel === 'boards' ? (
                   <>
-                    <h4>Recent boards on this device</h4>
-                    {recent.map((r, i) => (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        const key = joinKey.trim().toLowerCase()
+                        if (!validKey.test(key))
+                          setError('Paste the complete 64-character WarmLink board key.')
+                        else void load(key, 'switch')
+                      }}
+                    >
+                      <label>
+                        Private board key
+                        <input
+                          autoComplete="off"
+                          type="password"
+                          value={joinKey}
+                          disabled={busy}
+                          onChange={(e) => {
+                            setJoinKey(e.target.value)
+                            setError('')
+                          }}
+                          placeholder="Paste a WarmLink board key"
+                          required
+                        />
+                      </label>
                       <button
-                        key={i}
-                        disabled={busy || board?.token === r.token}
-                        className="cl-recent"
-                        onClick={() => void load(r.token, 'switch')}
+                        type="submit"
+                        className="btn primary"
+                        disabled={busy || !joinKey.trim()}
                       >
-                        <span>
-                          {r.title}
-                          <small>Opened {new Date(r.opened).toLocaleString()}</small>
-                        </span>
-                        {board?.token === r.token ? 'Current' : <ArrowRight />}
+                        Join board <ArrowRight />
                       </button>
-                    ))}
-                  </>
-                )}
-              </>
-            ) : panel === 'share' && board ? (
-              <>
-                <p>
-                  Anyone who signs in with this private key can view your board and update
-                  deliveries. Share it only with trusted teammates.
-                </p>
-                <p>
-                  On their device, open Shared inventory, choose Join board or Boards, and paste the
-                  key.
-                </p>
-                {reveal && (
-                  <label>
-                    Private board key
-                    <input readOnly value={board.token} onFocus={(e) => e.target.select()} />
-                  </label>
-                )}
-                <div className="cl-confirm">
-                  <button className="btn" onClick={() => setReveal(!reveal)}>
-                    {reveal ? 'Hide key' : 'Show key'}
-                  </button>
-                  <button className="btn primary" onClick={copyKey}>
-                    {copied ? (
+                    </form>
+                    {recent.length > 0 && (
                       <>
-                        <Check /> Key copied
-                      </>
-                    ) : (
-                      <>
-                        <Copy />
-                        Copy key
+                        <h4>Recent boards on this device</h4>
+                        {recent.map((r, i) => (
+                          <button
+                            key={i}
+                            disabled={busy || board?.token === r.token}
+                            className="cl-recent"
+                            onClick={() => void load(r.token, 'switch')}
+                          >
+                            <span>
+                              {r.title}
+                              <small>Opened {new Date(r.opened).toLocaleString()}</small>
+                            </span>
+                            {board?.token === r.token ? 'Current' : <ArrowRight />}
+                          </button>
+                        ))}
                       </>
                     )}
-                  </button>
-                </div>
-              </>
-            ) : typeof panel === 'object' ? (
-              <>
-                {panel.action === 'init' ? (
-                  <>
-                    <h4>{batch.name}</h4>
-                    <p>
-                      This uploads the current plan inputs to AWS, including shelter and volunteer
-                      names. Use fictional details for this demo.
-                    </p>
-                    <p>
-                      The new board starts with {batch.stock} blankets. Future planner edits stay
-                      local. Any existing boards remain available under Boards.
-                    </p>
-                    <p>
-                      This browser remembers board keys on this device. Use a private window on
-                      shared computers. Boards expire after 14 days without changes.
-                    </p>
                   </>
-                ) : (
-                  state && <Decision state={state} action={panel.action} trip={panel.trip} />
-                )}
-                <div className="cl-confirm">
-                  <button disabled={busy} className="btn" onClick={close}>
-                    Back
-                  </button>
-                  <button disabled={busy} className="btn primary" onClick={() => void apply(panel)}>
-                    {busy
-                      ? 'Saving…'
-                      : panel.action === 'init'
-                        ? 'Create board'
-                        : changeLabels[panel.action]}
-                  </button>
-                </div>
-              </>
-            ) : null}
-          </div>
-          {feedback}
-        </Dialog>
-      )}
+                ) : panel === 'share' && board ? (
+                  <>
+                    <p>
+                      Anyone who signs in with this private key can view your board and update
+                      deliveries. Share it only with trusted teammates.
+                    </p>
+                    <p>
+                      On their device, open Shared inventory, choose Join board or Boards, and paste
+                      the key.
+                    </p>
+                    {reveal && (
+                      <label>
+                        Private board key
+                        <input readOnly value={board.token} onFocus={(e) => e.target.select()} />
+                      </label>
+                    )}
+                    <div className="cl-confirm">
+                      <button className="btn" onClick={() => setReveal(!reveal)}>
+                        {reveal ? 'Hide key' : 'Show key'}
+                      </button>
+                      <button className="btn primary" onClick={copyKey}>
+                        {copied ? (
+                          <>
+                            <Check /> Key copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy />
+                            Copy key
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </>
+                ) : typeof panel === 'object' ? (
+                  <>
+                    {panel.action === 'init' ? (
+                      <>
+                        <h4>{batch.name}</h4>
+                        <p>
+                          This uploads the current plan inputs to AWS, including shelter and
+                          volunteer names. Use fictional details for this demo.
+                        </p>
+                        <p>
+                          The new board starts with {batch.stock} blankets. Future planner edits
+                          stay local. Any existing boards remain available under Boards.
+                        </p>
+                        <p>
+                          This browser remembers board keys on this device. Use a private window on
+                          shared computers. Boards expire after 14 days without changes.
+                        </p>
+                      </>
+                    ) : (
+                      state && <Decision state={state} action={panel.action} trip={panel.trip} />
+                    )}
+                    <div className="cl-confirm">
+                      <button disabled={busy} className="btn" onClick={close}>
+                        Back
+                      </button>
+                      <button
+                        disabled={busy}
+                        className="btn primary"
+                        onClick={() => void apply(panel)}
+                      >
+                        {busy
+                          ? 'Saving…'
+                          : panel.action === 'init'
+                            ? 'Create board'
+                            : changeLabels[panel.action]}
+                      </button>
+                    </div>
+                  </>
+                ) : null}
+              </div>
+              {feedback}
+            </Dialog>
+          )}
     </>
   )
 }
@@ -527,7 +584,7 @@ function Decision({ state, action, trip }: { state: State; action: Change; trip:
         {driver.name} → {site.name}
       </h4>
       <p>
-        {trip.quantity} blankets · {trip.eta} min planned travel
+        {trip.quantity} blankets · {driver.minutes[site.id] + state.batch.delay} min planned travel
       </p>
       <p>
         {action === 'claim'
@@ -546,12 +603,14 @@ function BoardView({
   lastSync,
   change,
   start,
+  replan,
 }: {
   state: State
   busy: boolean
   lastSync: string
   change: (a: Change, t: Trip) => void
   start: () => void
+  replan: () => void
 }) {
   const { batch, claims } = state
   const free = useMemo(() => remaining(state), [state])
@@ -586,11 +645,24 @@ function BoardView({
           <div className="panelTop">
             <h2>Volunteer trips</h2>
             <span className="count">{trips.length}</span>
+            <button
+              className="link"
+              onClick={replan}
+              disabled={
+                busy ||
+                !free.stock ||
+                !free.shelters.length ||
+                !free.drivers.some((d) => d.available)
+              }
+            >
+              <Workflow />
+              Replan
+            </button>
           </div>
           <div className="cl-meta">
             <span>
               <Warehouse />
-              {batch.name} · {batch.hub}
+              {batch.name} · {batch.hub} · {batch.delay} min fog
             </span>
             <small>{busy ? 'Syncing…' : 'Checked ' + lastSync}</small>
           </div>
@@ -610,7 +682,9 @@ function BoardView({
                 </div>
                 <div className="cl-load">
                   <strong>{t.quantity} blankets</strong>
-                  <span>{t.eta} min trip</span>
+                  <span>
+                    {t.status === 'reserved' ? driver.minutes[s.id] + batch.delay : t.eta} min trip
+                  </span>
                 </div>
                 <span className={'cl-chip ' + t.status}>{t.status}</span>
                 <div className="cl-controls">

@@ -348,3 +348,148 @@ test('board dispatch hashes keys, isolates boards and recomputes the caller’s 
   assert.equal(JSON.parse(done.body).claims[0].status, 'delivered')
   assert.equal((await post({ action: 'get' })).body, done.body)
 })
+
+test('a disruption and a conflicting reservation cannot both commit the same revision', async () => {
+  for (const incidentFirst of [false, true]) {
+    const { store, counts } = fixture()
+    await store.init(board, sample, 0)
+    const cancelDriver = () =>
+      store.disrupt(board, 1, { kind: 'cancelDriver', driver: 'd1' }, 'withdraw')
+    const reserve = () => store.claim(board, 1, 'd1', 'hold')
+    const racing = incidentFirst ? [cancelDriver(), reserve()] : [reserve(), cancelDriver()]
+    const outcomes = await Promise.allSettled(racing)
+    const failure = outcomes.find((result) => result.status === 'rejected')
+    assert.ok(failure && error(409)(failure.reason))
+    assert.equal(counts.conflicts, 1)
+    assert.equal(counts.writes, 2)
+    const saved = await store.get(board)
+    assert.equal(saved?.revision, 2)
+    assert.equal(saved.claims.length, saved.batch.drivers[1].available ? 1 : 0)
+    assert.equal(remaining(saved).stock, saved.claims.length ? 10 : 20)
+    if (saved.claims.length) {
+      await assert.rejects(
+        store.disrupt(board, 2, { kind: 'cancelDriver', driver: 'd1' }, 'retry'),
+        error(409),
+      )
+    } else {
+      await assert.rejects(store.claim(board, 2, 'd1', 'retry'), error(409))
+    }
+  }
+})
+
+test('disruption receipts deduplicate simultaneous and delayed retries by the complete payload', async () => {
+  const { store, counts } = fixture()
+  await store.init(board, sample, 0)
+  const incident = { kind: 'closeEarly', shelter: 's1', minutes: 2 } as const
+  const repeat = () => store.disrupt(board, 1, incident, 'adjust')
+  const [first, second] = await Promise.all([repeat(), repeat()])
+  assert.deepEqual(first, second)
+  assert.equal(first.batch.shelters[1].closes, 18)
+  assert.equal(counts.conflicts, 1)
+  assert.equal(counts.writes, 2)
+  await assert.rejects(store.disrupt(board, 1, { ...incident, minutes: 1 }, 'adjust'), error(409))
+  await assert.rejects(
+    store.disrupt(board, 1, { ...incident, shelter: 's0' }, 'adjust'),
+    error(409),
+  )
+  await assert.rejects(store.disrupt(board, 1, { kind: 'delay', minutes: 2 }, 'adjust'), error(409))
+  await assert.rejects(store.disrupt(board, 2, incident, 'adjust'), error(409))
+  await assert.rejects(store.claim(board, 2, 'd0', 'adjust'), error(409))
+  const held = await store.claim(board, 2, 'd0', 'hold')
+  assert.deepEqual(
+    await store.disrupt(board, 1, { minutes: 2, kind: 'closeEarly', shelter: 's1' }, 'adjust'),
+    held,
+  )
+  assert.deepEqual(await store.claim(board, 2, 'd0', 'hold'), held)
+  await assert.rejects(store.disrupt(board, 2, incident, 'hold'), error(409))
+  assert.equal(counts.writes, 3)
+})
+
+test('changes respect the latest arrival, preserve the booked ETA and keep delivered stock locked', async () => {
+  const { store, counts } = fixture()
+  await store.init(board, sample, 0)
+  const held = await store.claim(board, 1, 'd0', 'hold')
+  const fog = { kind: 'delay', minutes: 1 } as const
+  const close = { kind: 'closeEarly', minutes: 1, shelter: 's1' } as const
+  const cancel = { kind: 'cancelDriver', driver: 'd0' } as const
+  const delayed = await store.disrupt(board, 2, fog, 'fog')
+  assert.deepEqual(await store.claim(board, 1, 'd0', 'hold'), delayed)
+  const atClosing = await store.disrupt(board, 3, close, 'early')
+  assert.equal(atClosing.batch.delay, 1)
+  assert.equal(atClosing.batch.shelters[1].closes, 19)
+  assert.deepEqual(atClosing.claims, held.claims)
+  assert.equal(remaining(atClosing).stock, 10)
+  for (const change of [fog, close, cancel])
+    await assert.rejects(store.disrupt(board, 4, change, 'conflict'), error(409))
+  assert.deepEqual(await store.get(board), atClosing)
+  assert.equal(counts.writes, 4)
+  const done = await store.deliver(board, 4, 'd0', 'done')
+  const later = await store.disrupt(board, 5, fog, 'later')
+  assert.equal(later.batch.delay, 2)
+  assert.deepEqual(later.claims, done.claims)
+  assert.equal(remaining(later).stock, 10)
+  await assert.rejects(store.disrupt(board, 6, cancel, 'undo'), error(409))
+  const second = await store.claim(board, 6, 'd1', 'hold2')
+  assert.equal(second.claims[1].eta, 14)
+  assert.equal(remaining(second).stock, 0)
+  assert.equal(counts.writes, 7)
+})
+
+test('disruption API validates all changes and replans only against its stored inputs', async (t) => {
+  configure(t)
+  const { store, rows, counts } = fixture()
+  const post = (payload: object) => dispatch(event({ token, ...payload }), () => store)
+  await post({ action: 'init', revision: 0, batch: sample })
+  const request = { action: 'disrupt', revision: 1, requestId: 'adjust' }
+  for (const incident of [
+    null,
+    [],
+    undefined,
+    { kind: 'other' },
+    { kind: 'delay', minutes: 0 },
+    { kind: 'delay', minutes: 121 },
+    { kind: 'delay', minutes: 1.5 },
+    { kind: 'delay', minutes: '3' },
+    { kind: 'delay', minutes: 2, extra: 'must-not-persist' },
+    { kind: 'closeEarly', shelter: 's1', minutes: 21 },
+    { kind: 'closeEarly', shelter: 'missing', minutes: 1 },
+    { kind: 'cancelDriver', driver: 'unknown' },
+  ])
+    assert.equal((await post({ ...request, incident })).statusCode, 400)
+  const incident = { kind: 'cancelDriver', driver: 'd1' }
+  assert.equal((await post({ ...request, incident, revision: 0 })).statusCode, 400)
+  assert.equal((await post({ ...request, incident, requestId: 'bad id' })).statusCode, 400)
+  assert.equal(counts.writes, 1)
+  const changed = await post({
+    ...request,
+    incident,
+    claims: [{}],
+    batch: { stock: 600, name: 'must-not-persist' },
+  })
+  assert.equal(changed.statusCode, 200)
+  const updated = JSON.parse(changed.body)
+  assert.equal(updated.revision, 2)
+  assert.equal(updated.batch.stock, 20)
+  assert.equal(updated.batch.drivers[1].available, false)
+  assert.deepEqual(updated.claims, [])
+  assert.ok(!JSON.stringify([...rows.values()]).includes('must-not-persist'))
+  assert.equal((await post({ ...request, incident })).body, changed.body)
+  const claim = { action: 'claim', driver: 'd0', requestId: 'hold' }
+  assert.equal((await post({ ...claim, revision: 1 })).statusCode, 409)
+  const reserved = await post({ ...claim, revision: 2, shelter: 's1' })
+  assert.deepEqual(JSON.parse(reserved.body).claims, [
+    { driver: 'd0', shelter: 's0', quantity: 10, eta: 8, status: 'reserved' },
+  ])
+  assert.equal(
+    (
+      await post({
+        ...request,
+        revision: 3,
+        requestId: 'blocked',
+        incident: { kind: 'delay', minutes: 13 },
+      })
+    ).statusCode,
+    409,
+  )
+  assert.equal(counts.writes, 3)
+})
