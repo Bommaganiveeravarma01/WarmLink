@@ -4,14 +4,14 @@
   "version": "0.1.0",
   "type": "module",
   "engines": {
-    "node": ">=22.18.0"
+    "node": ">=24.0.0"
   },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "test": "node --test tests/*.test.ts",
     "build": "tsc --noEmit && vite build && node scripts/offline.mjs && npm run bundle",
     "check": "npm test && npm run build && npm run smoke",
-    "bundle": "esbuild src/handler.ts --bundle --format=esm --platform=node --target=node22 --outfile=build/lambda/index.mjs",
+    "bundle": "esbuild src/handler.ts --bundle --format=esm --platform=node --target=node24 --outfile=build/lambda/index.mjs",
     "format": "prettier --write src tests scripts vite.config.ts",
     "smoke": "node scripts/smoke.mjs",
     "audit": "npm run check && node scripts/audit.mjs && node scripts/contract.mjs",

@@ -44,7 +44,7 @@ In the independent set, the optimizer scheduled more blankets than nearest-first
 
 ## Reproduce
 
-From the extracted project with npm, Node.js 22.18+ and Python 3 installed, run
+From the extracted project with npm, Node.js 24+ and Python 3 installed, run
 
 ```sh
 npm ci

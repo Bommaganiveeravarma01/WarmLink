@@ -51,7 +51,7 @@ The generated checks cover overlapping cases. The disruption checker independent
 
 ## Reproduce the checks
 
-From the extracted project, use Node.js 22.18 or later, npm, Python 3 and zip.
+From the extracted project, use Node.js 24 or later, npm, Python 3 and zip.
 
 ```sh
 npm ci

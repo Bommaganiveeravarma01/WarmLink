@@ -30,7 +30,7 @@ aws cloudformation describe-stacks --stack-name "$WARMLINK_STACK" \
 
 ## Build and deploy from source
 
-Start in the project directory with Node.js 22.18 or later, npm, Bash, zip, unzip, shasum, cfn-lint, CloudFormation Guard (cfn-guard) and a recent AWS CLI v2 with CloudFormation `describe-events`. Verify the selected account before provisioning. The template creates a Lambda execution role and uses `CAPABILITY_IAM`. Permissions are required to provision the services in [the template](../infra/warmlink.yaml). Store credentials outside this project.
+Start in the project directory with Node.js 24 or later, npm, Bash, zip, unzip, shasum, cfn-lint, CloudFormation Guard (cfn-guard) and a recent AWS CLI v2 with CloudFormation `describe-events`. Verify the selected account before provisioning. The template creates a Lambda execution role and uses `CAPABILITY_IAM`. Permissions are required to provision the services in [the template](../infra/warmlink.yaml). Store credentials outside this project.
 
 ```sh
 npm ci

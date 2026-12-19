@@ -174,7 +174,7 @@ Resources:
       com.aws.cloudformation.Context: {why: 'Serve the bundled demo and compute protected plans', must: ['Bounded stock model', 'Board revision check required on writes']}
     Properties:
       FunctionName: !Sub '${AWS::StackName}-app'
-      Runtime: nodejs22.x
+      Runtime: nodejs24.x
       Handler: app.handler
       Role: !GetAtt RuntimeRole.Arn
       MemorySize: 512

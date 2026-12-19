@@ -32,7 +32,7 @@ The [hosted app](https://pozztokyq4.execute-api.ap-southeast-2.amazonaws.com/) r
 
 ## Run locally
 
-Use Node.js 22.18 or later and npm. Run these commands from the repository root. No AWS credentials are needed.
+Use Node.js 24 or later and npm. Run these commands from the repository root. No AWS credentials are needed.
 
 ```sh
 npm ci

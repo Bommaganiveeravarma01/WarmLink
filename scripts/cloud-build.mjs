@@ -7,7 +7,7 @@ await build({
   entryPoints: ['src/cloud/app.ts'],
   bundle: true,
   platform: 'node',
-  target: 'node22',
+  target: 'node24',
   format: 'cjs',
   outfile: 'build/cloud/app.js',
   minify: true,
